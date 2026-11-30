@@ -4,6 +4,10 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
+processors:
+  # Sums up the delta values sent by PHP processes into the totals Prometheus expects.
+  delta_to_cumulative:
+
 exporters:
   prometheus:
     endpoint: 0.0.0.0:8889
@@ -12,4 +16,5 @@ service:
   pipelines:
     metrics:
       receivers: [otlp]
+      processors: [delta_to_cumulative]
       exporters: [prometheus]

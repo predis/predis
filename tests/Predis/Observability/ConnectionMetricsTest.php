@@ -103,6 +103,25 @@ class ConnectionMetricsTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testIgnoresPersistentSocketThatWasReused(): void
+    {
+        $this->enableConnectionMetrics();
+
+        // A new socket is at position zero, one that already carried data is not.
+        $this->createConnection('tcp://127.0.0.1:6379?persistent=1', 0)->connect();
+        $this->assertCount(1, $this->createTimes);
+
+        $this->createConnection('tcp://127.0.0.1:6379?persistent=1', 33)->connect();
+        $this->assertCount(1, $this->createTimes);
+
+        // The position is only looked at for persistent connections.
+        $this->createConnection('tcp://127.0.0.1:6379', 33)->connect();
+        $this->assertCount(2, $this->createTimes);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testIgnoresConnectionThatFailedToOpen(): void
     {
         $this->enableConnectionMetrics();
@@ -152,11 +171,14 @@ class ConnectionMetricsTest extends PredisTestCase
     /**
      * Returns a connection whose stream never reaches a server.
      */
-    private function createConnection(string $uri): StreamConnection
+    private function createConnection(string $uri, int $position = 0): StreamConnection
     {
         $factory = $this->createMock(StreamFactoryInterface::class);
-        $factory->method('createStream')->willReturnCallback(function () {
-            return $this->createMock(StreamInterface::class);
+        $factory->method('createStream')->willReturnCallback(function () use ($position) {
+            $stream = $this->createMock(StreamInterface::class);
+            $stream->method('tell')->willReturn($position);
+
+            return $stream;
         });
 
         return new StreamConnection(Parameters::create($uri), $factory);

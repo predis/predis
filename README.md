@@ -712,6 +712,91 @@ ObservabilityInstance::getInstance()->init(new OTelConfig(
 $client = new Predis\Client();
 ```
 
+#### Exporting metrics from PHP ####
+
+PHP has no background exporter, so metrics leave the process only when the meter provider is flushed
+or shut down. What else is needed depends on how PHP runs your application.
+
+##### Setup for per-request PHP #####
+
+Under PHP-FPM everything created in PHP is destroyed when the request ends, so every request starts with
+a new meter provider and with counters at zero. Three things are required for the numbers to add up.
+Leaving out any of them gives wrong numbers.
+
+**1. Delta temporality.** Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`, or pass the
+preference to the exporter:
+
+```php
+use OpenTelemetry\Contrib\Otlp\MetricExporter;
+use OpenTelemetry\SDK\Metrics\TemporalityPreference;
+
+$exporter = new MetricExporter($transport, TemporalityPreference::delta());
+```
+
+**2. One `service.instance.id` per worker process.** A worker keeps its process ID across requests and
+handles one request at a time, so its reports reach the collector in order:
+
+```php
+use OpenTelemetry\SDK\Common\Attribute\Attributes;
+use OpenTelemetry\SDK\Resource\ResourceInfo;
+
+$resource = ResourceInfo::create(Attributes::create([
+    'service.name' => 'my-app',
+    'service.instance.id' => gethostname() . '-' . getmypid(),
+]));
+```
+
+| Identifier | Effect |
+| --- | --- |
+| One per worker process | Correct. |
+| One per host, shared by all workers | Reports of requests handled at the same time arrive interleaved and part of them is dropped. |
+| Random per request (what the SDK does when none is set) | Every request creates new series, and their number grows without bound. |
+
+**3. A collector that turns deltas into totals.** The `delta_to_cumulative` processor of the
+OpenTelemetry Collector (named `deltatocumulative` in older releases) adds the reports up before they
+reach the backend:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  delta_to_cumulative:
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [delta_to_cumulative]
+      exporters: [prometheus]
+```
+
+- The processor keeps the running totals in memory, so all the reports of a worker must reach the same
+  collector instance. Run a collector on the same host as the workers, or route by `service.instance.id`.
+  Several collectors behind a load balancer each build their own totals.
+- A backend that accepts delta values directly does not need the processor.
+
+##### Setup for long-running PHP #####
+
+- Give each process its own `service.instance.id`, as above.
+- Flush periodically, or after each request or job, using
+  `ObservabilityInstance::getInstance()->forceFlush()`. Nothing is exported otherwise.
+- Either temporality works, because the process keeps its own totals. The per-request setup above works
+  unchanged. Cumulative temporality can be used instead when the backend stores totals and no collector
+  adds the reports up.
+- When the process stops, disconnect the clients first and flush afterwards. PHP runs shutdown functions
+  before it destroys objects, so a flush registered at shutdown goes out before the connections are
+  closed, and the last changes of the `connection-persistent` metrics are lost.
+
+#### Configuration options ####
+
 By default metrics are recorded on the globally registered meter provider
 (`OpenTelemetry\API\Globals::meterProvider()`). A specific provider can be passed as the second
 argument of `OTelConfig`. The following options are supported by `MetricsConfig`:
@@ -731,6 +816,8 @@ argument of `OTelConfig`. The following options are supported by `MetricsConfig`
 
 Other aspects of the aggregation, such as using exponential histograms, are configured with the views
 of the OpenTelemetry SDK.
+
+#### Metric groups ####
 
 The `command` group reports `db.client.operation.duration`, a histogram of the time spent executing
 each command as seen by the application, retries and cluster redirects included:
@@ -754,7 +841,8 @@ each command as seen by the application, retries and cluster redirects included:
 The `connection-basic` group reports `db.client.connection.create_time`, a histogram of the time it took
 to open a connection to a Redis node, including the commands sent when connecting (`HELLO`, `AUTH`,
 `SELECT`, `CLIENT SETINFO`). It carries `server.address`, `server.port` and `db.namespace`, which
-identify the node.
+identify the node. A [persistent connection](#persistent-connections) is recorded when its socket is
+created, not each time a request reuses it.
 
 The `resiliency` group reports `redis.client.errors`, a counter of the errors met by the client:
 
@@ -768,9 +856,26 @@ The `resiliency` group reports `redis.client.errors`, a counter of the errors me
 - Error responses inside the result of a pipeline are not counted, nor are failures retried by Relay or
   by replication connections without a `retry` configuration.
 
-PHP has no background exporter, so metrics leave the process only when the meter provider is flushed
-or shut down, which usually happens once at the end of each request. Long-running processes such as
-queue workers should flush periodically using `ObservabilityInstance::getInstance()->forceFlush()`.
+The `connection-persistent` group reports two metrics about connections that outlive a request:
+[persistent connections](#persistent-connections) under PHP-FPM, and the connections of long-running
+processes. It is not enabled by default, because a connection opened and closed within one request has
+nothing to report.
+
+- `db.client.connection.count` is the number of connections currently held by clients. It grows when a
+  connection completes its handshake and shrinks when the connection is closed or its client is destroyed.
+  A persistent connection whose client is destroyed leaves the count although its socket stays open, and
+  enters it again when the next client picks the socket up.
+- `redis.client.connection.closed` is a counter of the connections that were closed.
+  `redis.client.connection.close.reason` is `application_close` when the connection was closed with
+  `disconnect()` or by the destruction of its client, and `error` when Predis closed it after a connection
+  or protocol error. In the latter case `error.type` and `redis.client.errors.category` describe the error.
+  A persistent connection whose client is destroyed is not closed, so it is not counted here.
+- Both carry `server.address`, `server.port` and `db.namespace`, which identify the node.
+- A socket that is closed while no PHP code runs is not recorded. This is the case of the persistent
+  connections of a PHP-FPM worker that is recycled or stopped, and of every connection of a process that
+  is killed. The `db.client.connection.count` series of such a process simply stops being updated.
+  A persistent connection closed by the server between two requests is not recorded either: PHP replaces
+  the socket when the next request connects.
 
 ## Using Relay ##
 

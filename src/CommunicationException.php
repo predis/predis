@@ -13,6 +13,7 @@
 namespace Predis;
 
 use Exception;
+use Predis\Connection\AbstractConnection;
 use Predis\Connection\NodeConnectionInterface;
 
 /**
@@ -76,7 +77,11 @@ abstract class CommunicationException extends PredisException
             $connection = $exception->getConnection();
 
             if ($connection->isConnected()) {
-                $connection->disconnect();
+                if ($connection instanceof AbstractConnection) {
+                    $connection->disconnectOnError($exception);
+                } else {
+                    $connection->disconnect();
+                }
             }
         }
 

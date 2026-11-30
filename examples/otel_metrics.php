@@ -27,6 +27,7 @@ use OpenTelemetry\Contrib\Otlp\OtlpHttpTransportFactory;
 use OpenTelemetry\SDK\Common\Attribute\Attributes;
 use OpenTelemetry\SDK\Metrics\MeterProvider;
 use OpenTelemetry\SDK\Metrics\MetricReader\ExportingReader;
+use OpenTelemetry\SDK\Metrics\TemporalityPreference;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
 use Predis\Client;
 use Predis\Connection\Parameters;
@@ -48,13 +49,19 @@ $transport = (new OtlpHttpTransportFactory())->create($collector . '/v1/metrics'
 
 $provider = MeterProvider::builder()
     ->setResource(ResourceInfo::create(Attributes::create(['service.name' => 'predis-example'])))
-    ->addReader(new ExportingReader(new MetricExporter($transport)))
+    // Without an explicit preference db.client.connection.count is exported as changes instead of a value.
+    ->addReader(new ExportingReader(new MetricExporter($transport, TemporalityPreference::delta())))
     ->build();
 
 ObservabilityInstance::getInstance()->init(new OTelConfig(
     new MetricsConfig([
         'enabled' => true,
-        'enabled_metric_groups' => [MetricGroup::COMMAND, MetricGroup::RESILIENCY, MetricGroup::CONNECTION_BASIC],
+        'enabled_metric_groups' => [
+            MetricGroup::COMMAND,
+            MetricGroup::RESILIENCY,
+            MetricGroup::CONNECTION_BASIC,
+            MetricGroup::CONNECTION_PERSISTENT,
+        ],
     ]),
     $provider
 ));
@@ -87,7 +94,8 @@ do {
     });
 
     // Closes the connection server-side: the next command fails once, then succeeds on retry
-    // and is recorded with redis.client.operation.retry_attempts = 1.
+    // and is recorded with redis.client.operation.retry_attempts = 1. The broken connection is counted
+    // on redis.client.connection.closed with the "error" reason.
     $admin->executeRaw(['CLIENT', 'KILL', 'ID', $client->executeRaw(['CLIENT', 'ID'])]);
     $client->get('otel:string');
 
@@ -100,5 +108,11 @@ do {
 
     usleep(200000);
 } while (time() < $deadline);
+
+// Disconnects before the last flush, so that the closed connections are exported
+// and db.client.connection.count goes back to zero.
+$client->disconnect();
+$admin->disconnect();
+ObservabilityInstance::getInstance()->forceFlush();
 
 echo 'Done', PHP_EOL;

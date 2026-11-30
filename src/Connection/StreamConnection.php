@@ -76,6 +76,9 @@ class StreamConnection extends AbstractConnection
     public function __destruct()
     {
         if (isset($this->parameters->persistent) && $this->parameters->persistent) {
+            // The socket stays open for the next client.
+            $this->untrack(false);
+
             return;
         }
 
@@ -100,6 +103,12 @@ class StreamConnection extends AbstractConnection
         }
 
         $this->peerName = null;
+
+        // PHP hands back a persistent socket opened by an earlier request without saying so, but
+        // the position of a socket that already carried data is not zero: it was not created now.
+        if (isset($this->parameters->persistent) && $this->parameters->persistent && $this->getResource()->tell() > 0) {
+            $this->discardConnectionTimer();
+        }
 
         if ($this->initCommands) {
             $responses = $this->sendPipeline($this->initCommands);

@@ -16,11 +16,13 @@ use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Observability\MetricsCollector;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Protocol\Parser\ParserStrategyResolver;
 use Predis\Protocol\Parser\Strategy\ParserStrategyInterface;
 use Predis\Protocol\ProtocolException;
 use Predis\TimeoutException;
+use Throwable;
 
 /**
  * Base class with the common logic used by connection classes to communicate
@@ -47,6 +49,20 @@ abstract class AbstractConnection implements NodeConnectionInterface
      * @var int|float|null
      */
     private $connectStart;
+
+    /**
+     * Metrics collector that currently counts this connection as open, if any.
+     *
+     * @var MetricsCollector|null
+     */
+    private $countedBy;
+
+    /**
+     * Error that causes the connection to be closed, while disconnectOnError() runs.
+     *
+     * @var Throwable|null
+     */
+    private $closeError;
 
     protected $parameters;
 
@@ -126,13 +142,29 @@ abstract class AbstractConnection implements NodeConnectionInterface
     }
 
     /**
+     * Tells the metrics collector not to record the creation time of the connection being
+     * established, as when the resource was not created but reused.
+     */
+    protected function discardConnectionTimer(): void
+    {
+        $this->connectStart = null;
+    }
+
+    /**
      * Reports to the metrics collector a connection that completed its handshake.
      * Must be called by subclasses at the end of connect().
      */
     protected function onConnected(): void
     {
-        if ($this->connectStart !== null && $collector = ObservabilityInstance::getInstance()->getCollector()) {
-            $collector->recordConnectionCreateTime($this, $this->connectStart);
+        if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+            if ($this->connectStart !== null) {
+                $collector->recordConnectionCreateTime($this, $this->connectStart);
+            }
+
+            if (!$this->countedBy && $collector->tracksConnections()) {
+                $collector->recordConnectionOpened($this);
+                $this->countedBy = $collector;
+            }
         }
 
         $this->connectStart = null;
@@ -144,6 +176,45 @@ abstract class AbstractConnection implements NodeConnectionInterface
     public function disconnect()
     {
         unset($this->resource);
+        $this->untrack(true);
+    }
+
+    /**
+     * Closes the connection because of the given error.
+     *
+     * @internal
+     * @param Throwable $error
+     */
+    public function disconnectOnError(Throwable $error): void
+    {
+        $this->closeError = $error;
+
+        try {
+            $this->disconnect();
+        } finally {
+            $this->closeError = null;
+        }
+    }
+
+    /**
+     * Tells the metrics collector to stop counting this connection as open.
+     *
+     * @param bool $closed Whether the socket was closed, or stays open as persistent connections
+     *                     do when their client is destroyed.
+     */
+    protected function untrack(bool $closed): void
+    {
+        if (!$collector = $this->countedBy) {
+            return;
+        }
+
+        $this->countedBy = null;
+
+        if ($closed) {
+            $collector->recordConnectionClosed($this, $this->closeError);
+        } else {
+            $collector->recordConnectionReleased($this);
+        }
     }
 
     /**

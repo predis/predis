@@ -17,6 +17,7 @@ use OpenTelemetry\Contrib\Otlp\OtlpHttpTransportFactory;
 use OpenTelemetry\SDK\Common\Attribute\Attributes;
 use OpenTelemetry\SDK\Metrics\MeterProvider;
 use OpenTelemetry\SDK\Metrics\MetricReader\ExportingReader;
+use OpenTelemetry\SDK\Metrics\TemporalityPreference;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
 use Predis\Response\ServerException;
 use Predis\Retry\Retry;
@@ -181,7 +182,57 @@ class OTelIntegrationTest extends PredisTestCase
     }
 
     /**
-     * Enables the given metric groups with a provider exporting to the collector.
+     * @group connected
+     */
+    public function testExportsPersistentConnectionMetricsThroughCollector(): void
+    {
+        $this->initObservability([MetricGroup::CONNECTION_PERSISTENT, MetricGroup::CONNECTION_BASIC]);
+
+        // A socket of its own, kept open by PHP when the client is destroyed.
+        $parameters = ['persistent' => true, 'conn_uid' => $this->runId];
+        $server = [
+            'server_address' => constant('REDIS_SERVER_HOST'),
+            'server_port' => (string) constant('REDIS_SERVER_PORT'),
+            'db_namespace' => (string) constant('REDIS_SERVER_DBNUM'),
+        ];
+
+        $client = $this->createClient($parameters);
+        $socket = $client->executeRaw(['CLIENT', 'ID']);
+
+        $this->assertTrue(ObservabilityInstance::getInstance()->forceFlush());
+        $series = $this->scrape('db_client_connection_count', 1, ' 1');
+        $this->assertSeries($series, 'db_client_connection_count', $server);
+
+        // Destroying the client releases the connection without closing the socket.
+        unset($client);
+
+        $this->assertTrue(ObservabilityInstance::getInstance()->forceFlush());
+        $series = $this->scrape('db_client_connection_count', 1, ' 0');
+        $this->assertSame([], preg_grep('/^redis_client_connection_closed_total/', $series));
+
+        // The next client gets the same socket and counts it again.
+        $client = $this->createClient($parameters);
+        $this->assertSame($socket, $client->executeRaw(['CLIENT', 'ID']));
+
+        $this->assertTrue(ObservabilityInstance::getInstance()->forceFlush());
+        $this->scrape('db_client_connection_count', 1, ' 1');
+        // The socket was created once, reusing it is not a creation.
+        $this->scrape('db_client_connection_create_time_seconds_count', 1, ' 1');
+
+        // Disconnecting closes the socket for real.
+        $client->disconnect();
+
+        $this->assertTrue(ObservabilityInstance::getInstance()->forceFlush());
+        $series = $this->scrape('redis_client_connection_closed_total', 1, ' 1');
+        $this->assertSeries($series, 'redis_client_connection_closed_total', $server + [
+            'redis_client_connection_close_reason' => 'application_close',
+        ]);
+        $this->scrape('db_client_connection_count', 1, ' 0');
+    }
+
+    /**
+     * Enables the given metric groups with a provider exporting to the collector the way
+     * the README recommends: delta temporality, summed up by the collector.
      */
     private function initObservability(array $groups): void
     {
@@ -190,7 +241,7 @@ class OTelIntegrationTest extends PredisTestCase
 
         $provider = MeterProvider::builder()
             ->setResource(ResourceInfo::create(Attributes::create(['service.name' => 'predis-tests'])))
-            ->addReader(new ExportingReader(new MetricExporter($transport)))
+            ->addReader(new ExportingReader(new MetricExporter($transport, TemporalityPreference::delta())))
             ->build();
 
         ObservabilityInstance::getInstance()->init(new OTelConfig(
@@ -206,9 +257,12 @@ class OTelIntegrationTest extends PredisTestCase
     /**
      * Returns the Prometheus series of this run, waiting for the collector to publish them.
      *
+     * @param  string   $metric   Name of the series to wait for.
+     * @param  int      $expected Number of series to wait for.
+     * @param  string   $suffix   End of the awaited series, to wait for a value.
      * @return string[]
      */
-    private function scrape(string $metric, int $expected): array
+    private function scrape(string $metric, int $expected, string $suffix = ''): array
     {
         $endpoint = getenv('OTEL_PROMETHEUS_ENDPOINT') ?: 'http://127.0.0.1:8889/metrics';
 
@@ -217,8 +271,9 @@ class OTelIntegrationTest extends PredisTestCase
                 return strpos($line, 'test_run="' . $this->runId . '"') !== false;
             }));
 
-            $found = array_filter($series, function (string $line) use ($metric) {
-                return strpos($line, $metric . '{') === 0;
+            $found = array_filter($series, function (string $line) use ($metric, $suffix) {
+                return strpos($line, $metric . '{') === 0
+                    && ($suffix === '' || substr($line, -strlen($suffix)) === $suffix);
             });
 
             if (count($found) >= $expected) {
@@ -228,7 +283,7 @@ class OTelIntegrationTest extends PredisTestCase
             usleep(200000);
         }
 
-        $this->fail("The collector did not publish $expected '$metric' series:\n" . implode("\n", $series));
+        $this->fail("The collector did not publish $expected '$metric' series ending with '$suffix':\n" . implode("\n", $series));
     }
 
     /**

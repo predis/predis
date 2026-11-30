@@ -15,6 +15,7 @@ namespace Predis\Observability;
 use OpenTelemetry\API\Metrics\CounterInterface;
 use OpenTelemetry\API\Metrics\HistogramInterface;
 use OpenTelemetry\API\Metrics\MeterInterface;
+use OpenTelemetry\API\Metrics\UpDownCounterInterface;
 use Predis\Client;
 use Predis\Command\CommandInterface;
 use Predis\CommunicationException;
@@ -80,6 +81,16 @@ class MetricsCollector
     protected $connectionCreateTime;
 
     /**
+     * @var UpDownCounterInterface|null
+     */
+    protected $connectionCount;
+
+    /**
+     * @var CounterInterface|null
+     */
+    protected $connectionClosed;
+
+    /**
      * @var int
      */
     protected $retryAttempts = 0;
@@ -108,6 +119,19 @@ class MetricsCollector
                 's',
                 'Time it took to create a new connection, handshake included.',
                 ['ExplicitBucketBoundaries' => $config->getBucketsConnectionCreateTime()]
+            );
+        }
+
+        if ($config->isGroupEnabled(MetricGroup::CONNECTION_PERSISTENT)) {
+            $this->connectionCount = $meter->createUpDownCounter(
+                'db.client.connection.count',
+                '{connection}',
+                'Number of connections currently open.'
+            );
+            $this->connectionClosed = $meter->createCounter(
+                'redis.client.connection.closed',
+                '{connection}',
+                'Connections closed by the application or because of an error.'
             );
         }
 
@@ -172,13 +196,91 @@ class MetricsCollector
         $duration = (hrtime(true) - $start) / 1e9;
 
         try {
-            $attributes = $this->nodeAttributes($connection);
-            unset($attributes['network.peer.address'], $attributes['network.peer.port']);
-
-            $this->connectionCreateTime->record($duration, $this->buildAttributes($attributes));
+            $this->connectionCreateTime->record($duration, $this->buildAttributes($this->connectionAttributes($connection)));
         } catch (Throwable $exception) {
             // Telemetry must never break the operation it observes.
         }
+    }
+
+    /**
+     * Tells if open connections are counted. A connection reported with recordConnectionOpened()
+     * must be reported once with recordConnectionReleased() or recordConnectionClosed().
+     *
+     * @return bool
+     */
+    public function tracksConnections(): bool
+    {
+        return $this->connectionCount !== null;
+    }
+
+    /**
+     * Counts as open a connection that completed its handshake.
+     *
+     * @param NodeConnectionInterface $connection
+     */
+    public function recordConnectionOpened(NodeConnectionInterface $connection): void
+    {
+        $this->addToConnectionCount($connection, 1);
+    }
+
+    /**
+     * Stops counting a connection whose socket stays open, as when a client using
+     * a persistent connection is destroyed.
+     *
+     * @param NodeConnectionInterface $connection
+     */
+    public function recordConnectionReleased(NodeConnectionInterface $connection): void
+    {
+        $this->addToConnectionCount($connection, -1);
+    }
+
+    /**
+     * Stops counting a connection and records that its socket was closed.
+     *
+     * @param NodeConnectionInterface $connection
+     * @param Throwable|null          $error      Error that caused the connection to be closed, if any.
+     */
+    public function recordConnectionClosed(NodeConnectionInterface $connection, ?Throwable $error = null): void
+    {
+        $this->addToConnectionCount($connection, -1);
+
+        try {
+            $this->connectionClosed->add(1, $this->buildAttributes(
+                $this->connectionAttributes($connection)
+                + ['redis.client.connection.close.reason' => $error ? 'error' : 'application_close']
+                + $this->errorAttributes($error)
+            ));
+        } catch (Throwable $exception) {
+            // Telemetry must never break the operation it observes.
+        }
+    }
+
+    /**
+     * @param NodeConnectionInterface $connection
+     * @param int                     $amount
+     */
+    protected function addToConnectionCount(NodeConnectionInterface $connection, int $amount): void
+    {
+        try {
+            $this->connectionCount->add($amount, $this->buildAttributes($this->connectionAttributes($connection)));
+        } catch (Throwable $exception) {
+            // Telemetry must never break the operation it observes.
+        }
+    }
+
+    /**
+     * Returns the attributes identifying the node of a connection. The peer address is left out:
+     * it is not known anymore once the connection is closed.
+     *
+     * @param  NodeConnectionInterface $connection
+     * @return array<string, mixed>
+     */
+    protected function connectionAttributes(NodeConnectionInterface $connection): array
+    {
+        $attributes = $this->nodeAttributes($connection);
+        unset($attributes['network.peer.address'], $attributes['network.peer.port']);
+
+        return $attributes;
     }
 
     /**
@@ -464,9 +566,15 @@ class MetricsCollector
      */
     public function buildAttributes(array $attributes = []): array
     {
-        return $this->config->getCustomAttributes() + $attributes + [
+        $attributes = $this->config->getCustomAttributes() + $attributes + [
             'db.system.name' => 'redis',
             'redis.client.library' => 'predis:' . Client::VERSION,
         ];
+
+        // The SDK treats the same attributes in a different order as a different series,
+        // and a connection must leave the count on the series it entered.
+        ksort($attributes);
+
+        return $attributes;
     }
 }

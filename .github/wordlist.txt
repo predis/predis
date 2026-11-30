@@ -64,3 +64,5 @@ OpenTelemetry
 Observability
 OTLP
 SDK
+temporality
+Prometheus
