@@ -48,7 +48,11 @@ $seconds = (int) ($argv[3] ?? 60);
 $transport = (new OtlpHttpTransportFactory())->create($collector . '/v1/metrics', 'application/x-protobuf');
 
 $provider = MeterProvider::builder()
-    ->setResource(ResourceInfo::create(Attributes::create(['service.name' => 'predis-example'])))
+    ->setResource(ResourceInfo::create(Attributes::create([
+        'service.name' => 'predis-example',
+        // Tells the processes apart: without it the collector mixes up their values.
+        'service.instance.id' => gethostname() . '-' . getmypid(),
+    ])))
     // Without an explicit preference db.client.connection.count is exported as changes instead of a value.
     ->addReader(new ExportingReader(new MetricExporter($transport, TemporalityPreference::delta())))
     ->build();
@@ -66,7 +70,12 @@ ObservabilityInstance::getInstance()->init(new OTelConfig(
     $provider
 ));
 
-$client = new Client(Parameters::parse($redis) + ['retry' => new Retry(new ExponentialBackoff(1000, 10000), 3)]);
+// The connection-persistent group is meant for persistent connections: under PHP-FPM the socket
+// outlives the request, and is counted again by the next one that reuses it.
+$client = new Client(Parameters::parse($redis) + [
+    'persistent' => true,
+    'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
+]);
 $admin = new Client($redis);
 
 echo "Exporting to $collector for $seconds seconds as service 'predis-example'", PHP_EOL;
