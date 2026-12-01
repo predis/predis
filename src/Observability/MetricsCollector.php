@@ -80,6 +80,16 @@ class MetricsCollector
     protected $connectionCreateTime;
 
     /**
+     * @var CounterInterface|null
+     */
+    protected $pubSubMessages;
+
+    /**
+     * @var HistogramInterface|null
+     */
+    protected $streamLag;
+
+    /**
      * @var int
      */
     protected $retryAttempts = 0;
@@ -117,6 +127,122 @@ class MetricsCollector
                 '{error}',
                 'Errors returned to the application or handled by the client.'
             );
+        }
+
+        if ($config->isGroupEnabled(MetricGroup::PUBSUB)) {
+            $this->pubSubMessages = $meter->createCounter(
+                'redis.client.pubsub.messages',
+                '{message}',
+                'Pub/Sub messages published and received.'
+            );
+        }
+
+        if ($config->isGroupEnabled(MetricGroup::STREAMING)) {
+            $this->streamLag = $meter->createHistogram(
+                'redis.client.stream.lag',
+                's',
+                'Time between the creation of a stream entry and its delivery to the application.',
+                ['ExplicitBucketBoundaries' => $config->getBucketsStreamProcessingDuration()]
+            );
+        }
+    }
+
+    /**
+     * Records what the response of a command executed by the client tells about Pub/Sub and streams:
+     * a published message, or the lag of the entries read from a stream.
+     *
+     * @param CommandInterface $command
+     * @param mixed            $response
+     */
+    public function recordCommandResponse(CommandInterface $command, $response): void
+    {
+        if ($this->pubSubMessages === null && $this->streamLag === null) {
+            return;
+        }
+
+        if ($response instanceof ErrorResponseInterface) {
+            return;
+        }
+
+        switch ($command->getId()) {
+            case 'PUBLISH':
+                $this->recordPubSubMessage('out', $command->getArgument(0));
+                break;
+
+            case 'SPUBLISH':
+                $this->recordPubSubMessage('out', $command->getArgument(0), true);
+                break;
+
+            case 'XREAD':
+            case 'XREADGROUP':
+                $this->recordStreamLag($command, $response);
+                break;
+        }
+    }
+
+    /**
+     * Counts a Pub/Sub message.
+     *
+     * @param string $direction "out" for a published message, "in" for a received one.
+     * @param mixed  $channel
+     * @param bool   $sharded
+     */
+    public function recordPubSubMessage(string $direction, $channel, bool $sharded = false): void
+    {
+        if ($this->pubSubMessages === null) {
+            return;
+        }
+
+        try {
+            $attributes = [
+                'redis.client.pubsub.message.direction' => $direction,
+                'redis.client.pubsub.sharded' => $sharded,
+            ];
+
+            if (!$this->config->hidePubSubChannelNames()) {
+                $attributes['redis.client.pubsub.channel'] = (string) $channel;
+            }
+
+            $this->pubSubMessages->add(1, $this->buildAttributes($attributes));
+        } catch (Throwable $exception) {
+            // Telemetry must never break the operation it observes.
+        }
+    }
+
+    /**
+     * Records how old each entry returned by XREAD or XREADGROUP is, from the time in its ID.
+     *
+     * @param CommandInterface $command
+     * @param mixed            $response
+     */
+    protected function recordStreamLag(CommandInterface $command, $response): void
+    {
+        if ($this->streamLag === null || !is_array($response)) {
+            return;
+        }
+
+        try {
+            $arguments = $command->getArguments();
+            $group = ($arguments[0] ?? null) === 'GROUP' ? ['redis.client.stream.consumer_group' => (string) $arguments[1]] : [];
+            $now = microtime(true);
+
+            foreach ($response as $key => $value) {
+                // Streams come as [name, entries] pairs or, with RESP3, Relay and XREAD, as name => entries.
+                [$stream, $entries] = is_int($key) && is_string($value[0] ?? null) ? $value : [$key, $value];
+                $name = $this->config->hideStreamNames() ? [] : ['redis.client.stream.name' => (string) $stream];
+                $attributes = $this->buildAttributes($group + $name);
+
+                foreach ((array) $entries as $entryKey => $entry) {
+                    // Entries come as [id, fields] or, with Relay, as id => fields.
+                    $id = is_string($entry[0] ?? null) ? $entry[0] : $entryKey;
+
+                    if (preg_match('/^(\d+)-\d+$/', (string) $id, $matches)) {
+                        $this->streamLag->record(max(0, $now - $matches[1] / 1000), $attributes);
+                    }
+                }
+            }
+        } catch (Throwable $exception) {
+            // Telemetry must never break the operation it observes.
         }
     }
 
