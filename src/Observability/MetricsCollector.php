@@ -179,6 +179,23 @@ class MetricsCollector
     }
 
     /**
+     * Records an error returned to the application outside of a measured operation.
+     *
+     * @param Throwable|ErrorResponseInterface $error
+     * @param ConnectionInterface              $connection Connection of the client that met the error.
+     */
+    public function recordReturnedError($error, ConnectionInterface $connection): void
+    {
+        try {
+            $node = $this->resolveNode($connection, null, $error);
+        } catch (Throwable $exception) {
+            $node = null;
+        }
+
+        $this->recordError($error, $node, false);
+    }
+
+    /**
      * Reports the node that served the operation being measured, for connections that cannot
      * tell it afterwards: a cluster following an ASK redirect leaves its slots map untouched.
      *

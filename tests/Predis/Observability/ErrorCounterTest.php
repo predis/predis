@@ -165,6 +165,50 @@ class ErrorCounterTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testCountsErrorRaisedWhileBuildingFluentTransaction(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('executeCommand')->willReturn(new Error('NOAUTH Authentication required.'));
+
+        try {
+            (new Client($connection))->transaction()->set('foo', 'bar');
+            $this->fail('Expected an exception');
+        } catch (PredisException $exception) {
+            // Expected.
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+        $this->assertSame(6379, $this->errors[0]['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsErrorRaisedInTransactionCallbackOnce(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('executeCommand')->willReturn(new Error('NOAUTH Authentication required.'));
+
+        try {
+            (new Client($connection))->transaction(function ($tx) {
+                $tx->set('foo', 'bar');
+            });
+            $this->fail('Expected an exception');
+        } catch (PredisException $exception) {
+            // Expected.
+        }
+
+        $this->assertCount(1, $this->errors);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testCountsErrorOfCommandExecutedWhileAnotherOperationIsMeasured(): void
     {
         $this->enableErrorMetrics();

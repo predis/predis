@@ -52,6 +52,13 @@ class MultiExec implements ClientContextInterface
     protected $modeCAS = false;
 
     /**
+     * TRUE while execute() is measuring the transaction.
+     *
+     * @var bool
+     */
+    private $measured = false;
+
+    /**
      * @var StrategyInterface
      */
     protected $connectionStrategy;
@@ -229,6 +236,31 @@ class MultiExec implements ClientContextInterface
      * @throws CommunicationException
      */
     public function executeCommand(CommandInterface $command)
+    {
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        // A callback given to execute() runs inside its measurement, which counts the error.
+        if ($collector === null || $this->measured) {
+            return $this->queueCommand($command);
+        }
+
+        // With the fluent interface MULTI and the queued commands are sent before execute().
+        try {
+            return $this->queueCommand($command);
+        } catch (Throwable $exception) {
+            $collector->recordReturnedError($exception, $this->client->getConnection());
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param  CommandInterface          $command
+     * @return $this|mixed
+     * @throws AbortedMultiExecException
+     * @throws CommunicationException
+     */
+    protected function queueCommand(CommandInterface $command)
     {
         $this->initialize();
 
@@ -428,13 +460,19 @@ class MultiExec implements ClientContextInterface
             return $this->executeTransaction($callable);
         }
 
-        return $collector->measureOperation(
-            'MULTI',
-            $this->client->getConnection(),
-            function () use ($callable) {
-                return $this->executeTransaction($callable);
-            }
-        );
+        $this->measured = true;
+
+        try {
+            return $collector->measureOperation(
+                'MULTI',
+                $this->client->getConnection(),
+                function () use ($callable) {
+                    return $this->executeTransaction($callable);
+                }
+            );
+        } finally {
+            $this->measured = false;
+        }
     }
 
     /**
