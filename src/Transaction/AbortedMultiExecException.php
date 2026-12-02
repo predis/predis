@@ -12,6 +12,7 @@
 
 namespace Predis\Transaction;
 
+use Exception;
 use Predis\PredisException;
 
 /**
@@ -22,13 +23,14 @@ class AbortedMultiExecException extends PredisException
     private $transaction;
 
     /**
-     * @param MultiExec $transaction Transaction that generated the exception.
-     * @param string    $message     Error message.
-     * @param int       $code        Error code.
+     * @param MultiExec      $transaction Transaction that generated the exception.
+     * @param string         $message     Error message.
+     * @param int            $code        Error code.
+     * @param Exception|null $previous    Error returned by the server, when it aborted the transaction.
      */
-    public function __construct(MultiExec $transaction, $message, $code = 0)
+    public function __construct(MultiExec $transaction, $message, $code = 0, ?Exception $previous = null)
     {
-        parent::__construct($message, is_null($code) ? 0 : $code);
+        parent::__construct($message, is_null($code) ? 0 : $code, $previous);
 
         $this->transaction = $transaction;
     }

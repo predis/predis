@@ -30,6 +30,7 @@ use Predis\Response\ServerException;
 use Predis\Response\Status;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\NoBackoff;
+use Predis\Transaction\AbortedMultiExecException;
 use PredisTestCase;
 use RuntimeException;
 
@@ -205,6 +206,38 @@ class ErrorCounterTest extends PredisTestCase
         }
 
         $this->assertCount(1, $this->errors);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testClassifiesCommandRejectedWhileQueuedInTransactionByItsReply(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('isConnected')->willReturn(true);
+        $connection
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) {
+                return $command->getId() === 'SET'
+                    ? new Error('NOPERM this user has no permissions to run the set command')
+                    : new Status('OK');
+            });
+
+        try {
+            (new Client($connection))->transaction(function ($tx) {
+                $tx->set('foo', 'bar');
+            });
+            $this->fail('Expected an AbortedMultiExecException');
+        } catch (AbortedMultiExecException $exception) {
+            $this->assertInstanceOf(ServerException::class, $exception->getPrevious());
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ServerException', $this->errors[0]['error.type']);
+        $this->assertSame('NOPERM', $this->errors[0]['db.response.status_code']);
+        $this->assertSame('auth', $this->errors[0]['redis.client.errors.category']);
     }
 
     /**

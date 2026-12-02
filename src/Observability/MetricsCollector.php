@@ -442,8 +442,9 @@ class MetricsCollector
             return [];
         }
 
-        // A connection that the server refused while connecting, for a wrong password, wraps its reply.
-        if ($error instanceof CommunicationException && $error->getPrevious() instanceof ErrorResponseInterface) {
+        // An exception raised for a reply of the server wraps it: a connection refused while connecting,
+        // for a wrong password, or a transaction aborted by a command the server rejected.
+        if ($error instanceof Throwable && $error->getPrevious() instanceof ErrorResponseInterface) {
             $error = $error->getPrevious();
         }
 
