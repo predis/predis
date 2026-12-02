@@ -389,7 +389,7 @@ class OperationDurationTest extends PredisTestCase
         $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection->method('executeCommand')->willReturn(new Error('ERR unknown command'));
 
-        $response = (new Client($connection))->executeRaw(['FOO', 'bar'], $error);
+        $response = (new Client($connection))->executeRaw(['foo', 'bar'], $error);
 
         $this->assertTrue($error);
         $this->assertSame('ERR unknown command', $response);
