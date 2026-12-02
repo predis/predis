@@ -95,7 +95,8 @@ class MetricsCollector
     protected $command;
 
     /**
-     * Error and node behind the next retry, when the code recording the retry does not know them.
+     * Error and node behind the next retry, or behind the failure of the operation when no retry is
+     * left, when the code recording them does not know them.
      *
      * @var array{0: ErrorResponseInterface, 1: NodeConnectionInterface|null}|null
      */
@@ -304,6 +305,12 @@ class MetricsCollector
             $node = $this->resolveNode($connection, $command, $error);
         } catch (Throwable $exception) {
             $node = null;
+        }
+
+        // No retry was left for the reported cause: the operation failed because of it, not of the
+        // exception raised to say so.
+        if ($error !== null && $this->retryCause !== null) {
+            [$error, $node] = $this->retryCause;
         }
 
         if ($error !== null && $countError) {

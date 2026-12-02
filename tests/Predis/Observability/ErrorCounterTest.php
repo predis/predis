@@ -295,6 +295,42 @@ class ErrorCounterTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testCountsReplyThatAbortsClusterTransactionWithoutRetriesLeft(): void
+    {
+        $this->enableErrorMetrics();
+
+        $node = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $node
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) {
+                return $command->getId() === 'GET'
+                    ? new Error('CLUSTERDOWN The cluster is down')
+                    : new Status('OK');
+            });
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters(['protocol' => 2]));
+        $cluster->useClusterSlots(false);
+        $cluster->add($node);
+
+        try {
+            (new Client($cluster))->transaction(static function ($tx) {
+                $tx->get('foo');
+            });
+            $this->fail('Expected an AbortedMultiExecException');
+        } catch (AbortedMultiExecException $exception) {
+            // Expected.
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ServerException', $this->errors[0]['error.type']);
+        $this->assertSame('CLUSTERDOWN', $this->errors[0]['db.response.status_code']);
+        $this->assertSame(6379, $this->errors[0]['server.port']);
+        $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testCountsErrorOfCommandExecutedWhileAnotherOperationIsMeasured(): void
     {
         $this->enableErrorMetrics();
