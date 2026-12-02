@@ -492,6 +492,39 @@ class OperationDurationTest extends PredisTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testRecordsRetryAttemptsOfTransactionAbortedByServer(): void
+    {
+        $this->enableCommandMetrics(['include_commands' => ['MULTI']]);
+
+        $execResponses = [null, [new Status('OK')]];
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('isConnected')->willReturn(true);
+        $connection
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) use (&$execResponses) {
+                switch ($command->getId()) {
+                    case 'MULTI':
+                        return new Status('OK');
+                    case 'EXEC':
+                        return array_shift($execResponses);
+                    default:
+                        return new Status('QUEUED');
+                }
+            });
+
+        $responses = (new Client($connection))->transaction(['retry' => 2], function ($tx) {
+            $tx->set('foo', 'bar');
+        });
+
+        $this->assertCount(1, $responses);
+        $this->assertCount(1, $this->records);
+        $this->assertSame(1, $this->records[0][1]['redis.client.operation.retry_attempts']);
+    }
+
+    /**
      * Enables the command group with a histogram that stores what is recorded on it.
      *
      * @param array $options Additional metrics options.
