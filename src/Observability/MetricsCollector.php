@@ -87,6 +87,13 @@ class MetricsCollector
     protected $servingNode;
 
     /**
+     * Number of operations being measured: 2 while EVALSHA falls back to EVAL.
+     *
+     * @var int
+     */
+    protected $depth = 0;
+
+    /**
      * @param MeterInterface $meter
      * @param MetricsConfig  $config
      */
@@ -204,6 +211,7 @@ class MetricsCollector
         $outer = [$this->retryAttempts, $this->servingNode];
         $this->retryAttempts = 0;
         $this->servingNode = null;
+        ++$this->depth;
         $start = hrtime(true);
 
         try {
@@ -225,6 +233,7 @@ class MetricsCollector
             return $response;
         } finally {
             [$this->retryAttempts, $this->servingNode] = $outer;
+            --$this->depth;
         }
     }
 
@@ -252,7 +261,8 @@ class MetricsCollector
             $node = null;
         }
 
-        if ($error !== null) {
+        // The error of a nested operation reaches the application through the outer one, which counts it.
+        if ($error !== null && $this->depth === 1) {
             $this->recordError($error, $node, false);
         }
 

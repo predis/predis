@@ -17,6 +17,7 @@ use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use Predis\Client;
 use Predis\ClientException;
+use Predis\Command\ScriptCommand;
 use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\FactoryInterface;
@@ -118,6 +119,45 @@ class ErrorCounterTest extends PredisTestCase
         $this->assertCount(1, $this->errors);
         $this->assertSame('auth', $this->errors[0]['redis.client.errors.category']);
         $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider exceptionsOptionProvider
+     */
+    public function testCountsFailureOfScriptCommandThatFallsBackToEvalOnce(bool $exceptions): void
+    {
+        $this->enableErrorMetrics();
+
+        $command = new class extends ScriptCommand {
+            public function getScript()
+            {
+                return 'return 1';
+            }
+        };
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(
+                new Error('NOSCRIPT No matching script.'),
+                new Error('ERR Error running script')
+            );
+
+        try {
+            (new Client($connection, ['exceptions' => $exceptions]))->executeCommand($command);
+        } catch (ServerException $exception) {
+            // Expected when exceptions are enabled.
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ERR', $this->errors[0]['db.response.status_code']);
+        $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+    }
+
+    public function exceptionsOptionProvider(): array
+    {
+        return [[true], [false]];
     }
 
     /**
