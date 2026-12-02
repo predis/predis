@@ -17,7 +17,11 @@ use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use Predis\Client;
 use Predis\Command\CommandInterface;
+use Predis\Command\ScriptCommand;
+use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
+use Predis\Connection\FactoryInterface;
+use Predis\Connection\Parameters;
 use Predis\Connection\RelayConnection;
 use Predis\Connection\StreamConnection;
 use Predis\Response\Error;
@@ -208,6 +212,72 @@ class OperationDurationTest extends PredisTestCase
         $this->assertSame(1, $failed['redis.client.operation.retry_attempts']);
         $this->assertArrayNotHasKey('db.response.status_code', $failed);
         $this->assertSame(0, $this->records[1][1]['redis.client.operation.retry_attempts']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeepsRetryAttemptsOfScriptCommandThatFallsBackToEval(): void
+    {
+        $this->enableCommandMetrics();
+
+        $command = new class extends ScriptCommand {
+            public function getScript()
+            {
+                return 'return 1';
+            }
+        };
+
+        $connection = $this->getMockConnection(['retry' => new Retry(new NoBackoff(), 3)]);
+        $connection
+            ->expects($this->exactly(3))
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new ConnectionException($connection, 'boom')),
+                new Error('NOSCRIPT No matching script.'),
+                1
+            );
+
+        $this->assertSame(1, (new Client($connection))->executeCommand($command));
+
+        $this->assertCount(2, $this->records);
+        $this->assertSame('EVAL', $this->records[0][1]['db.operation.name']);
+        $this->assertSame(0, $this->records[0][1]['redis.client.operation.retry_attempts']);
+        $this->assertSame('EVALSHA', $this->records[1][1]['db.operation.name']);
+        $this->assertSame(1, $this->records[1][1]['redis.client.operation.retry_attempts']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRecordsNodeThatServedCommandAfterAskRedirect(): void
+    {
+        $this->enableCommandMetrics();
+
+        $owner = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $owner
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(new Error('ASK 1970 127.0.0.1:6380'), 'bar');
+
+        $importing = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $importing
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(new Status('OK'), 'bar');
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->add($owner);
+        $cluster->add($importing);
+
+        $client = new Client($cluster);
+
+        $this->assertSame('bar', $client->get('node:1001'));
+        $this->assertSame('bar', $client->get('node:1001'));
+
+        $this->assertSame(6380, $this->records[0][1]['server.port']);
+        $this->assertSame(6379, $this->records[1][1]['server.port']);
     }
 
     /**
