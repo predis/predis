@@ -760,8 +760,9 @@ The `resiliency` group reports `redis.client.errors`, a counter of the errors me
 - `error.type`, `redis.client.errors.category`, `db.response.status_code`, the node attributes and
   `redis.client.operation.retry_attempts` have the same meaning as for the `command` group. For a retried
   failure the latter is the number of retries already made when it happened.
-- Error responses inside the result of a pipeline are not counted, nor are failures retried by Relay or
-  by replication connections without a `retry` configuration.
+- Error responses inside the result of a pipeline are not counted, nor are those inside the result of a
+  transaction when the `exceptions` option is disabled. Failures retried by Relay or by replication
+  connections without a `retry` configuration are not counted either.
 
 PHP has no background exporter, so metrics leave the process only when the meter provider is flushed
 or shut down, which usually happens once at the end of each request. Long-running processes such as

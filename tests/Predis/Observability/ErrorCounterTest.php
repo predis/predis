@@ -17,6 +17,7 @@ use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use Predis\Client;
 use Predis\ClientException;
+use Predis\Command\CommandInterface;
 use Predis\Command\ScriptCommand;
 use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
@@ -25,6 +26,7 @@ use Predis\Connection\Parameters;
 use Predis\PredisException;
 use Predis\Response\Error;
 use Predis\Response\ServerException;
+use Predis\Response\Status;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\NoBackoff;
 use PredisTestCase;
@@ -158,6 +160,42 @@ class ErrorCounterTest extends PredisTestCase
     public function exceptionsOptionProvider(): array
     {
         return [[true], [false]];
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsErrorOfCommandExecutedWhileAnotherOperationIsMeasured(): void
+    {
+        $this->enableErrorMetrics();
+
+        $failing = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $failing->method('executeCommand')->willReturn(new Error('WRONGTYPE Operation against a key'));
+        $other = new Client($failing, ['exceptions' => false]);
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('isConnected')->willReturn(true);
+        $connection
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) {
+                switch ($command->getId()) {
+                    case 'MULTI':
+                        return new Status('OK');
+                    case 'EXEC':
+                        return [new Status('OK')];
+                    default:
+                        return new Status('QUEUED');
+                }
+            });
+
+        // The callback of a transaction runs while the transaction is being measured.
+        (new Client($connection))->transaction(function ($tx) use ($other) {
+            $other->get('foo');
+            $tx->set('foo', 'bar');
+        });
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('WRONGTYPE', $this->errors[0]['db.response.status_code']);
     }
 
     /**

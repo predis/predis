@@ -17,6 +17,7 @@ use OpenTelemetry\API\Metrics\HistogramInterface;
 use OpenTelemetry\API\Metrics\MeterInterface;
 use Predis\Client;
 use Predis\Command\CommandInterface;
+use Predis\Command\ScriptCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Cluster\ClusterInterface;
 use Predis\Connection\ConnectionInterface;
@@ -87,11 +88,11 @@ class MetricsCollector
     protected $servingNode;
 
     /**
-     * Number of operations being measured: 2 while EVALSHA falls back to EVAL.
+     * Command of the operation being measured, NULL for pipelines and transactions.
      *
-     * @var int
+     * @var CommandInterface|null
      */
-    protected $depth = 0;
+    protected $command;
 
     /**
      * @param MeterInterface $meter
@@ -208,17 +209,19 @@ class MetricsCollector
         ?int $batchSize = null
     ) {
         // Measurements nest (EVALSHA falling back to EVAL), the state of the outer one is put back at the end.
-        $outer = [$this->retryAttempts, $this->servingNode];
+        $outer = [$this->retryAttempts, $this->servingNode, $this->command];
+        // The error of the EVAL sent after NOSCRIPT reaches the application through EVALSHA, which counts it.
+        $countError = !($this->command instanceof ScriptCommand && $operation === 'EVAL');
         $this->retryAttempts = 0;
         $this->servingNode = null;
-        ++$this->depth;
+        $this->command = $command;
         $start = hrtime(true);
 
         try {
             try {
                 $response = $callback();
             } catch (Throwable $exception) {
-                $this->recordOperation($operation, $start, $connection, $command, $batchSize, $exception);
+                $this->recordOperation($operation, $start, $connection, $command, $batchSize, $exception, $countError);
 
                 throw $exception;
             }
@@ -228,12 +231,11 @@ class MetricsCollector
             }
 
             $error = $response instanceof ErrorResponseInterface ? $response : null;
-            $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error);
+            $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error, $countError);
 
             return $response;
         } finally {
-            [$this->retryAttempts, $this->servingNode] = $outer;
-            --$this->depth;
+            [$this->retryAttempts, $this->servingNode, $this->command] = $outer;
         }
     }
 
@@ -244,6 +246,7 @@ class MetricsCollector
      * @param CommandInterface|null                 $command
      * @param int|null                              $batchSize
      * @param Throwable|ErrorResponseInterface|null $error
+     * @param bool                                  $countError FALSE when another operation counts the error.
      */
     protected function recordOperation(
         string $operation,
@@ -251,7 +254,8 @@ class MetricsCollector
         ConnectionInterface $connection,
         ?CommandInterface $command,
         ?int $batchSize,
-        $error
+        $error,
+        bool $countError = true
     ): void {
         $duration = (hrtime(true) - $start) / 1e9;
 
@@ -261,8 +265,7 @@ class MetricsCollector
             $node = null;
         }
 
-        // The error of a nested operation reaches the application through the outer one, which counts it.
-        if ($error !== null && $this->depth === 1) {
+        if ($error !== null && $countError) {
             $this->recordError($error, $node, false);
         }
 
