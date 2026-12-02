@@ -491,6 +491,10 @@ class MultiExec implements ClientContextInterface
                     );
                 }
 
+                if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+                    $collector->countRetry();
+                }
+
                 continue;
             }
 

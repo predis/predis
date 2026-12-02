@@ -80,6 +80,13 @@ class MetricsCollector
     protected $retryAttempts = 0;
 
     /**
+     * Node that served the operation being measured, when the connection had to report it.
+     *
+     * @var NodeConnectionInterface|null
+     */
+    protected $servingNode;
+
+    /**
      * @param MeterInterface $meter
      * @param MetricsConfig  $config
      */
@@ -164,6 +171,17 @@ class MetricsCollector
     }
 
     /**
+     * Reports the node that served the operation being measured, for connections that cannot
+     * tell it afterwards: a cluster following an ASK redirect leaves its slots map untouched.
+     *
+     * @param NodeConnectionInterface $node
+     */
+    public function setServingNode(NodeConnectionInterface $node): void
+    {
+        $this->servingNode = $node;
+    }
+
+    /**
      * Runs an operation and records its duration, including the error it ended with.
      *
      * @param  string                $operation  Command ID, PIPELINE or MULTI.
@@ -182,25 +200,32 @@ class MetricsCollector
         ?CommandInterface $command = null,
         ?int $batchSize = null
     ) {
+        // Measurements nest (EVALSHA falling back to EVAL), the state of the outer one is put back at the end.
+        $outer = [$this->retryAttempts, $this->servingNode];
         $this->retryAttempts = 0;
+        $this->servingNode = null;
         $start = hrtime(true);
 
         try {
-            $response = $callback();
-        } catch (Throwable $exception) {
-            $this->recordOperation($operation, $start, $connection, $command, $batchSize, $exception);
+            try {
+                $response = $callback();
+            } catch (Throwable $exception) {
+                $this->recordOperation($operation, $start, $connection, $command, $batchSize, $exception);
 
-            throw $exception;
-        }
+                throw $exception;
+            }
 
-        if ($command === null && $batchSize === null && is_array($response)) {
-            $batchSize = count($response);
-        }
+            if ($command === null && $batchSize === null && is_array($response)) {
+                $batchSize = count($response);
+            }
 
         $error = $response instanceof ErrorResponseInterface ? $response : null;
         $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error);
 
-        return $response;
+            return $response;
+        } finally {
+            [$this->retryAttempts, $this->servingNode] = $outer;
+        }
     }
 
     /**
@@ -302,9 +327,10 @@ class MetricsCollector
             return $connection->getCurrent();
         }
 
-        // After a successful command the slots map already points to the node that served it.
+        // After a successful command the slots map already points to the node that served it,
+        // unless the cluster reported another one.
         if ($connection instanceof ClusterInterface && $command !== null && $error === null) {
-            return $connection->getConnectionByCommand($command);
+            return $this->servingNode ?? $connection->getConnectionByCommand($command);
         }
 
         return null;
@@ -360,6 +386,11 @@ class MetricsCollector
     {
         if ($error === null) {
             return [];
+        }
+
+        // A connection that the server refused while connecting, for a wrong password, wraps its reply.
+        if ($error instanceof CommunicationException && $error->getPrevious() instanceof ErrorResponseInterface) {
+            $error = $error->getPrevious();
         }
 
         // Error responses and the exceptions created from them carry the error prefix sent by the server.

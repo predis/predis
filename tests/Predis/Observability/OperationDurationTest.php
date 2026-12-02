@@ -17,7 +17,11 @@ use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use Predis\Client;
 use Predis\Command\CommandInterface;
+use Predis\Command\ScriptCommand;
+use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
+use Predis\Connection\FactoryInterface;
+use Predis\Connection\Parameters;
 use Predis\Connection\RelayConnection;
 use Predis\Connection\StreamConnection;
 use Predis\Response\Error;
@@ -213,6 +217,102 @@ class OperationDurationTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testRecordsServerErrorThatRefusedConnection(): void
+    {
+        $this->enableCommandMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('executeCommand')->willThrowException(new ConnectionException(
+            $connection,
+            'Failed: WRONGPASS invalid username-password pair [tcp://127.0.0.1:6379]',
+            0,
+            new ServerException('WRONGPASS invalid username-password pair')
+        ));
+
+        try {
+            (new Client($connection))->get('foo');
+            $this->fail('Expected a ConnectionException');
+        } catch (ConnectionException $exception) {
+            // Expected.
+        }
+
+        $attributes = $this->records[0][1];
+
+        $this->assertSame('WRONGPASS', $attributes['error.type']);
+        $this->assertSame('WRONGPASS', $attributes['db.response.status_code']);
+        $this->assertSame('auth', $attributes['redis.client.errors.category']);
+        $this->assertSame(6379, $attributes['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeepsRetryAttemptsOfScriptCommandThatFallsBackToEval(): void
+    {
+        $this->enableCommandMetrics();
+
+        $command = new class extends ScriptCommand {
+            public function getScript()
+            {
+                return 'return 1';
+            }
+        };
+
+        $connection = $this->getMockConnection(['retry' => new Retry(new NoBackoff(), 3)]);
+        $connection
+            ->expects($this->exactly(3))
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new ConnectionException($connection, 'boom')),
+                new Error('NOSCRIPT No matching script.'),
+                1
+            );
+
+        $this->assertSame(1, (new Client($connection))->executeCommand($command));
+
+        $this->assertCount(2, $this->records);
+        $this->assertSame('EVAL', $this->records[0][1]['db.operation.name']);
+        $this->assertSame(0, $this->records[0][1]['redis.client.operation.retry_attempts']);
+        $this->assertSame('EVALSHA', $this->records[1][1]['db.operation.name']);
+        $this->assertSame(1, $this->records[1][1]['redis.client.operation.retry_attempts']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRecordsNodeThatServedCommandAfterAskRedirect(): void
+    {
+        $this->enableCommandMetrics();
+
+        $owner = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $owner
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(new Error('ASK 1970 127.0.0.1:6380'), 'bar');
+
+        $importing = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $importing
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(new Status('OK'), 'bar');
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->add($owner);
+        $cluster->add($importing);
+
+        $client = new Client($cluster);
+
+        $this->assertSame('bar', $client->get('node:1001'));
+        $this->assertSame('bar', $client->get('node:1001'));
+
+        $this->assertSame(6380, $this->records[0][1]['server.port']);
+        $this->assertSame(6379, $this->records[1][1]['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testRecordsOtherErrors(): void
     {
         $this->enableCommandMetrics();
@@ -289,7 +389,7 @@ class OperationDurationTest extends PredisTestCase
         $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection->method('executeCommand')->willReturn(new Error('ERR unknown command'));
 
-        $response = (new Client($connection))->executeRaw(['FOO', 'bar'], $error);
+        $response = (new Client($connection))->executeRaw(['foo', 'bar'], $error);
 
         $this->assertTrue($error);
         $this->assertSame('ERR unknown command', $response);
@@ -389,6 +489,39 @@ class OperationDurationTest extends PredisTestCase
         $this->assertCount(1, $this->records);
         $this->assertSame('MULTI', $this->records[0][1]['db.operation.name']);
         $this->assertSame(2, $this->records[0][1]['db.operation.batch.size']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRecordsRetryAttemptsOfTransactionAbortedByServer(): void
+    {
+        $this->enableCommandMetrics(['include_commands' => ['MULTI']]);
+
+        $execResponses = [null, [new Status('OK')]];
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('isConnected')->willReturn(true);
+        $connection
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) use (&$execResponses) {
+                switch ($command->getId()) {
+                    case 'MULTI':
+                        return new Status('OK');
+                    case 'EXEC':
+                        return array_shift($execResponses);
+                    default:
+                        return new Status('QUEUED');
+                }
+            });
+
+        $responses = (new Client($connection))->transaction(['retry' => 2], function ($tx) {
+            $tx->set('foo', 'bar');
+        });
+
+        $this->assertCount(1, $responses);
+        $this->assertCount(1, $this->records);
+        $this->assertSame(1, $this->records[0][1]['redis.client.operation.retry_attempts']);
     }
 
     /**
