@@ -279,6 +279,11 @@ class MetricsCollector
             return [];
         }
 
+        // A connection that the server refused while connecting, for a wrong password, wraps its reply.
+        if ($error instanceof CommunicationException && $error->getPrevious() instanceof ErrorResponseInterface) {
+            $error = $error->getPrevious();
+        }
+
         // Error responses and the exceptions created from them carry the error prefix sent by the server.
         if ($error instanceof ErrorResponseInterface) {
             $status = $error->getErrorType();

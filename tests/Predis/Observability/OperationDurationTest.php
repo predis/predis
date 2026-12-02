@@ -217,6 +217,36 @@ class OperationDurationTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testRecordsServerErrorThatRefusedConnection(): void
+    {
+        $this->enableCommandMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('executeCommand')->willThrowException(new ConnectionException(
+            $connection,
+            'Failed: WRONGPASS invalid username-password pair [tcp://127.0.0.1:6379]',
+            0,
+            new ServerException('WRONGPASS invalid username-password pair')
+        ));
+
+        try {
+            (new Client($connection))->get('foo');
+            $this->fail('Expected a ConnectionException');
+        } catch (ConnectionException $exception) {
+            // Expected.
+        }
+
+        $attributes = $this->records[0][1];
+
+        $this->assertSame('WRONGPASS', $attributes['error.type']);
+        $this->assertSame('WRONGPASS', $attributes['db.response.status_code']);
+        $this->assertSame('auth', $attributes['redis.client.errors.category']);
+        $this->assertSame(6379, $attributes['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testKeepsRetryAttemptsOfScriptCommandThatFallsBackToEval(): void
     {
         $this->enableCommandMetrics();
