@@ -19,7 +19,6 @@ final class MetricGroup
 {
     public const RESILIENCY = 'resiliency';
     public const CONNECTION_BASIC = 'connection-basic';
-    public const CONNECTION_ADVANCED = 'connection-advanced';
     public const COMMAND = 'command';
     public const STREAMING = 'streaming';
     public const PUBSUB = 'pubsub';
@@ -27,7 +26,6 @@ final class MetricGroup
     public const ALL = [
         self::RESILIENCY,
         self::CONNECTION_BASIC,
-        self::CONNECTION_ADVANCED,
         self::COMMAND,
         self::STREAMING,
         self::PUBSUB,
