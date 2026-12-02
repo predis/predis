@@ -95,6 +95,13 @@ class MetricsCollector
     protected $command;
 
     /**
+     * Error and node behind the next retry, when the code recording the retry does not know them.
+     *
+     * @var array{0: ErrorResponseInterface, 1: NodeConnectionInterface|null}|null
+     */
+    protected $retryCause;
+
+    /**
      * @param MeterInterface $meter
      * @param MetricsConfig  $config
      */
@@ -158,8 +165,23 @@ class MetricsCollector
      */
     public function recordRetry(Throwable $error): void
     {
-        $this->recordInternalError($error);
+        [$cause, $node] = $this->retryCause ?? [$error, null];
+        $this->retryCause = null;
+
+        $this->recordInternalError($cause, $node);
         ++$this->retryAttempts;
+    }
+
+    /**
+     * Reports the error response that makes the operation being measured retry, for a retry recorded
+     * by code that only knows the attempt failed: a cluster transaction aborted by a redirection.
+     *
+     * @param ErrorResponseInterface       $error
+     * @param NodeConnectionInterface|null $node  Node that returned the error, when known.
+     */
+    public function setRetryCause(ErrorResponseInterface $error, ?NodeConnectionInterface $node = null): void
+    {
+        $this->retryCause = [$error, $node];
     }
 
     /**
@@ -253,6 +275,8 @@ class MetricsCollector
             return $response;
         } finally {
             [$this->retryAttempts, $this->servingNode, $this->command] = $outer;
+            // A cause that no retry followed must not be reported for a later one.
+            $this->retryCause = null;
         }
     }
 

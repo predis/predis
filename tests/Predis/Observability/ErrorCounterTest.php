@@ -17,6 +17,7 @@ use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use Predis\Client;
 use Predis\ClientException;
+use Predis\Cluster\RedisStrategy;
 use Predis\Command\CommandInterface;
 use Predis\Command\ScriptCommand;
 use Predis\Connection\Cluster\RedisCluster;
@@ -204,6 +205,58 @@ class ErrorCounterTest extends PredisTestCase
         }
 
         $this->assertCount(1, $this->errors);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsRedirectionThatMakesClusterTransactionRetry(): void
+    {
+        $this->enableErrorMetrics();
+
+        $slot = (new RedisStrategy())->getSlotByKey('foo');
+
+        $seed = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $seed
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) use ($slot) {
+                return $command->getId() === 'GET'
+                    ? new Error("MOVED $slot 127.0.0.1:6380")
+                    : new Status('OK');
+            });
+
+        $target = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $target
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) {
+                switch ($command->getId()) {
+                    case 'CLUSTER':
+                        return [[0, 16383, ['127.0.0.1', 6380]]];
+                    case 'MULTI':
+                        return new Status('OK');
+                    case 'EXEC':
+                        return ['bar'];
+                    default:
+                        return new Status('QUEUED');
+                }
+            });
+
+        $factory = $this->createMock(FactoryInterface::class);
+        $factory->method('create')->willReturn($target);
+
+        $cluster = new RedisCluster($factory, new Parameters(['protocol' => 2]));
+        $cluster->add($seed);
+
+        $responses = (new Client($cluster))->transaction(['retry' => 1], static function ($tx) {
+            $tx->get('foo');
+        });
+
+        $this->assertSame(['bar'], $responses);
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ServerException', $this->errors[0]['error.type']);
+        $this->assertSame('MOVED', $this->errors[0]['db.response.status_code']);
+        $this->assertSame(6379, $this->errors[0]['server.port']);
+        $this->assertTrue($this->errors[0]['redis.client.errors.internal']);
     }
 
     /**
