@@ -773,6 +773,12 @@ PHP has no background exporter, so metrics leave the process only when the meter
 or shut down, which usually happens once at the end of each request. Long-running processes such as
 queue workers should flush periodically using `ObservabilityInstance::getInstance()->forceFlush()`.
 
+Enabled metrics have a cost, and it depends on how PHP runs. Under PHP-FPM every request builds the SDK
+and exports its metrics, which adds about 1 ms to each request: 3 to 6% of a 20 ms request. In
+long-running processes the cost is 1.5 to 10 microseconds per command. Metrics that are not enabled cost
+nothing. See [OpenTelemetry metrics and performance](specs/otel-metrics-performance.md) for the
+benchmark results, where the cost comes from and how to reduce it.
+
 The `pubsub` group reports `redis.client.pubsub.messages`, a counter of the messages published and
 received over Pub/Sub. It is not enabled by default.
 
