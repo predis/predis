@@ -492,7 +492,9 @@ class MultiExec implements ClientContextInterface
                 }
 
                 if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
-                    $collector->countRetry();
+                    $collector->recordRetry(new AbortedMultiExecException(
+                        $this, 'The current transaction has been aborted by the server.'
+                    ));
                 }
 
                 continue;

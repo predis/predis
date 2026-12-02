@@ -219,8 +219,8 @@ class MetricsCollector
                 $batchSize = count($response);
             }
 
-        $error = $response instanceof ErrorResponseInterface ? $response : null;
-        $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error);
+            $error = $response instanceof ErrorResponseInterface ? $response : null;
+            $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error);
 
             return $response;
         } finally {

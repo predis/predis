@@ -238,7 +238,7 @@ class OperationDurationTest extends PredisTestCase
 
         $attributes = $this->records[0][1];
 
-        $this->assertSame('WRONGPASS', $attributes['error.type']);
+        $this->assertSame('ServerException', $attributes['error.type']);
         $this->assertSame('WRONGPASS', $attributes['db.response.status_code']);
         $this->assertSame('auth', $attributes['redis.client.errors.category']);
         $this->assertSame(6379, $attributes['server.port']);
