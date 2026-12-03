@@ -161,6 +161,8 @@ Every change has to keep these true.
 | `redis.client.stream.name` | The key of the stream |
 | `redis.client.stream.consumer_group` | The consumer group given to `XREADGROUP` |
 
+`MetricsCollector::buildAttributes()` merges, in order of precedence, `custom_attributes`, the
+attributes of the measurement and the two shared ones.
 Every measurement also carries the custom attributes, described next.
 
 ## Custom attributes
