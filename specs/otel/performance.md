@@ -6,7 +6,8 @@ release without metrics (`v3.8.0`) against the code with metrics, described unde
 [How it was measured](#how-it-was-measured).
 
 For how the runtime affects the correctness of the metrics, see
-[OpenTelemetry metrics and the PHP runtime](otel-metrics-php-runtime.md).
+[OpenTelemetry metrics and the PHP runtime](php-runtime.md). The integration itself is described in
+[OpenTelemetry integration](design.md).
 
 ## Summary
 

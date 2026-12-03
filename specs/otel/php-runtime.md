@@ -4,6 +4,9 @@ This spec describes how the way PHP runs affects the metrics Predis records, how
 must be set up so that the numbers are correct, and which metrics are meaningful only in long-running
 processes. It applies to every metric group of `src/Observability/`.
 
+The integration itself is described in [OpenTelemetry integration](design.md), and what it costs in
+[OpenTelemetry metrics and performance](performance.md).
+
 ## The two ways PHP runs
 
 | | Per-request (PHP-FPM, mod_php, FrankenPHP classic mode) | Long-running (queue workers, Horizon, Octane, Swoole, RoadRunner, FrankenPHP worker mode, daemons, CLI consumers) |
@@ -54,9 +57,10 @@ The OTLP exporter takes an optional temporality preference:
 | `cumulative` | cumulative | cumulative |
 
 The preference is set with `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` or by passing a
-`TemporalityPreference` to the exporter. It must be set explicitly: with no preference, up/down counters
-are sent as deltas, and a request that reports `+1` for a connection it never reports closing makes the
-total grow forever.
+`TemporalityPreference` to the exporter. Predis records counters and histograms only, which are sent as
+deltas with no preference too. Set `delta` explicitly all the same, because the meter provider is shared
+with the application: with no preference its up/down counters are sent as deltas, and a request that
+reports `+1` without the matching `-1` makes the total grow forever.
 
 ## Setup for per-request PHP
 
@@ -147,15 +151,13 @@ Metrics fall into two kinds:
 - **State metrics** report how things are right now (up/down counters and gauges). They need a process
   that lives long enough to keep reporting, so they are correct only in long-running processes.
 
-A third case is an event metric whose events carry information only for long-lived resources.
+Predis records event metrics only:
 
 | Metric | Group | Kind | Per-request | Long-running |
 | --- | --- | --- | --- | --- |
 | `db.client.operation.duration` | `command` | event | meaningful | meaningful |
 | `redis.client.errors` | `resiliency` | event | meaningful | meaningful |
 | `db.client.connection.create_time` | `connection-basic` | event | meaningful | meaningful |
-| `db.client.connection.count` | `connection-persistent` | state | not meaningful: reports the connections of the last request of each worker | meaningful |
-| `redis.client.connection.closed` | `connection-persistent` | event | not meaningful: a connection closing at the end of a request is the expected outcome, and closes caused by errors are already counted by `redis.client.errors` | meaningful: a long-lived connection that closes is worth observing |
 | `redis.client.pubsub.messages`, published | `pubsub` | event | meaningful | meaningful |
 | `redis.client.pubsub.messages`, received | `pubsub` | event | never recorded: a subscriber is a long-running process by nature | meaningful |
 | `redis.client.stream.lag` | `streaming` | event | meaningful wherever stream entries are read | meaningful |
@@ -168,28 +170,16 @@ A third case is an event metric whose events carry information only for long-liv
 The default groups are `connection-basic` and `resiliency`, and most PHP applications run per-request.
 A metric they would get without asking must be correct for them.
 
-- `db.client.connection.count` and `redis.client.connection.closed` are the two metrics of this kind.
-  They belong together in one group that is disabled by default and documented as intended for
-  long-running processes.
+- Every metric of the default groups is an event metric, correct under both models.
 - `pubsub` and `streaming` need no separation. They are disabled by default, their metrics are correct
   wherever they are recorded, and the side that only exists in long-running processes (receiving) simply
   records nothing elsewhere.
-- Metrics that describe a connection pool or a request queue (`db.client.connection.pending_requests`,
-  `db.client.connection.wait_time`) cannot be recorded at all: Predis is synchronous and has no pool.
-
-**Decision.** The two metrics form the `connection-persistent` group, disabled by default;
-`connection-basic` keeps `db.client.connection.create_time` only. The group is about connections that
-outlive a request, which covers both long-running processes and sockets opened with the `persistent`
-parameter under PHP-FPM:
-
-- A persistent socket is reused between the requests of one worker and is never shared between workers.
-  The connection leaves the count when its client is destroyed, although the socket stays open, and enters
-  it again when the next client picks the socket up. No close is recorded for it.
-- A socket closed while no PHP code runs is never recorded: persistent sockets of a worker that is
-  recycled or stopped, and every socket of a process that is killed.
-- In a long-running process a graceful stop is recorded, provided the application disconnects its clients
-  before the last flush. PHP runs shutdown functions before it destroys objects, so a flush registered at
-  shutdown otherwise goes out before the connections are closed.
+- Predis does not record the number of open connections or of closed connections. The first is a state
+  metric: per-request it would report the connections of the last request of each worker. The second
+  says nothing per-request, where a connection closing at the end of a request is the expected outcome
+  and closes caused by errors are already counted by `redis.client.errors`.
+- Metrics that describe a connection pool or a request queue cannot be recorded at all: Predis is
+  synchronous and has no pool.
 
 ## Evidence
 
@@ -197,7 +187,11 @@ Measured against OpenTelemetry Collector contrib 0.163.1 with the Prometheus exp
 Each simulated request was a separate PHP CLI process with its own meter provider that ran one
 successful `SET` and one failing `LPUSH` over one connection, then flushed while still connected.
 
-| Scenario | Counters and histograms | `db.client.connection.count` |
+The last column is an up/down counter of open connections, incremented on connect and decremented on
+disconnect, so every request reported `+1` only. Predis records no such metric. The column shows what
+an up/down counter of the application goes through on the same meter provider.
+
+| Scenario | Counters and histograms | Up/down counter of open connections |
 | --- | --- | --- |
 | Cumulative, no converter, 3 requests per worker | 1 per worker | 1 per worker |
 | Delta, no converter, 3 requests per worker | 1 per worker | 1 per worker |
