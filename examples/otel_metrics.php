@@ -65,7 +65,11 @@ ObservabilityInstance::getInstance()->init(new OTelConfig(
     $provider
 ));
 
-$client = new Client(Parameters::parse($redis) + ['retry' => new Retry(new ExponentialBackoff(1000, 10000), 3)]);
+// The metrics of this client also carry its own attribute, the ones of $admin do not.
+$client = new Client(
+    Parameters::parse($redis) + ['retry' => new Retry(new ExponentialBackoff(1000, 10000), 3)],
+    ['otel_config' => new OTelConfig(new MetricsConfig(['custom_attributes' => ['example.client' => 'workload']]))]
+);
 $admin = new Client($redis);
 
 echo "Exporting to $collector for $seconds seconds as service 'predis-example'", PHP_EOL;

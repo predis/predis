@@ -24,6 +24,7 @@ use Predis\Connection\ConnectionException;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\Replication\ReplicationInterface;
 use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
 use Predis\Response\ServerException;
@@ -308,33 +309,43 @@ class Pipeline implements ClientContextInterface
     public function flushPipeline($send = true)
     {
         if ($send && !$this->pipeline->isEmpty()) {
-            $connection = $this->getConnection();
-
             $collector = ObservabilityInstance::getInstance()->getCollector();
+            // What is recorded while the pipeline runs carries the custom attributes of its client.
+            $outer = $collector
+                ? $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()))
+                : [];
 
             try {
-                if ($collector === null || !$collector->tracksOperation('PIPELINE')) {
-                    $responses = $this->executePipeline($connection, $this->pipeline);
-                } else {
-                    $responses = $collector->measureOperation(
-                        'PIPELINE',
-                        $connection,
-                        function () use ($connection) {
-                            return $this->executePipeline($connection, $this->pipeline);
-                        },
-                        null,
-                        count($this->pipeline)
-                    );
-                }
-            } catch (Throwable $exception) {
-                $this->pipeline = new SplQueue();
+                $connection = $this->getConnection();
 
                 try {
-                    if ($connection->isConnected()) {
-                        $connection->disconnect();
+                    if ($collector === null || !$collector->tracksOperation('PIPELINE')) {
+                        $responses = $this->executePipeline($connection, $this->pipeline);
+                    } else {
+                        $responses = $collector->measureOperation(
+                            'PIPELINE',
+                            $connection,
+                            function () use ($connection) {
+                                return $this->executePipeline($connection, $this->pipeline);
+                            },
+                            null,
+                            count($this->pipeline)
+                        );
                     }
-                } finally {
-                    throw $exception;
+                } catch (Throwable $exception) {
+                    $this->pipeline = new SplQueue();
+
+                    try {
+                        if ($connection->isConnected()) {
+                            $connection->disconnect();
+                        }
+                    } finally {
+                        throw $exception;
+                    }
+                }
+            } finally {
+                if ($collector !== null) {
+                    $collector->setClientAttributes($outer);
                 }
             }
 
