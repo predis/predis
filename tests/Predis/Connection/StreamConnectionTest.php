@@ -21,6 +21,7 @@ use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushResponse;
 use Predis\Protocol\ProtocolException;
 use Predis\Response\Error as ErrorResponse;
+use Predis\Response\ServerException;
 use Predis\Response\Status;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -62,9 +63,6 @@ class StreamConnectionTest extends PredisConnectionTestCase
      */
     public function testThrowsExceptionOnInitializationCommandFailure(): void
     {
-        $this->expectException('Predis\Connection\ConnectionException');
-        $this->expectExceptionMessage('Failed: ERR invalid DB index [tcp://127.0.0.1:6379]');
-
         $cmdSelect = RawCommand::create('SELECT', '1000');
 
         /** @var NodeConnectionInterface|MockObject */
@@ -83,7 +81,15 @@ class StreamConnectionTest extends PredisConnectionTestCase
             );
 
         $connection->addConnectCommand($cmdSelect);
-        $connection->connect();
+
+        try {
+            $connection->connect();
+            $this->fail('Expected a ConnectionException');
+        } catch (ConnectionException $exception) {
+            $this->assertSame('Failed: ERR invalid DB index [tcp://127.0.0.1:6379]', $exception->getMessage());
+            $this->assertInstanceOf(ServerException::class, $exception->getPrevious());
+            $this->assertSame('ERR invalid DB index', $exception->getPrevious()->getMessage());
+        }
     }
 
     /**
@@ -782,6 +788,25 @@ class StreamConnectionTest extends PredisConnectionTestCase
     // ******************************************************************** //
     // ---- INTEGRATION TESTS --------------------------------------------- //
     // ******************************************************************** //
+
+    /**
+     * @group connected
+     */
+    public function testGetPeerNameReturnsAddressOfLastConnectedServer(): void
+    {
+        $connection = $this->createConnection();
+
+        $this->assertNull($connection->getPeerName());
+
+        $connection->connect();
+        $peerName = $connection->getPeerName();
+
+        $this->assertStringEndsWith(':' . constant('REDIS_SERVER_PORT'), $peerName);
+
+        $connection->disconnect();
+
+        $this->assertSame($peerName, $connection->getPeerName());
+    }
 
     /**
      * @group connected
