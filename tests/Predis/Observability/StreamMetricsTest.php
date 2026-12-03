@@ -133,6 +133,26 @@ class StreamMetricsTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testReadsIdOfEntryReturnedAsMapFromItsKey(): void
+    {
+        $this->enableStreamMetrics();
+
+        // With Relay a field named "0" sits where the ID is in a [id, fields] pair.
+        $response = ['stream:foo' => [
+            $this->entryId(1) => ['0' => $this->entryId(3600)],
+            $this->entryId(2) => ['0' => 'value'],
+        ]];
+
+        $this->clientReturning($response)->xread(null, null, ['stream:foo'], '0');
+
+        $this->assertCount(2, $this->lags);
+        $this->assertLessThan(60, $this->lags[0][0]);
+        $this->assertLessThan(60, $this->lags[1][0]);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testNeverRecordsNegativeLag(): void
     {
         $this->enableStreamMetrics();

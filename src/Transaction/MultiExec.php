@@ -52,6 +52,13 @@ class MultiExec implements ClientContextInterface
     protected $modeCAS = false;
 
     /**
+     * TRUE while execute() is measuring the transaction.
+     *
+     * @var bool
+     */
+    private $measured = false;
+
+    /**
      * @var StrategyInterface
      */
     protected $connectionStrategy;
@@ -230,6 +237,31 @@ class MultiExec implements ClientContextInterface
      */
     public function executeCommand(CommandInterface $command)
     {
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        // A callback given to execute() runs inside its measurement, which counts the error.
+        if ($collector === null || $this->measured) {
+            return $this->queueCommand($command);
+        }
+
+        // With the fluent interface MULTI and the queued commands are sent before execute().
+        try {
+            return $this->queueCommand($command);
+        } catch (Throwable $exception) {
+            $collector->recordReturnedError($exception, $this->client->getConnection());
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param  CommandInterface          $command
+     * @return $this|mixed
+     * @throws AbortedMultiExecException
+     * @throws CommunicationException
+     */
+    protected function queueCommand(CommandInterface $command)
+    {
         $this->initialize();
 
         $response = $this->connectionStrategy->executeCommand($command);
@@ -248,7 +280,9 @@ class MultiExec implements ClientContextInterface
                 $this->state->flag(MultiExecState::ABORTED);
             }
 
-            throw new AbortedMultiExecException($this, $response->getMessage());
+            throw new AbortedMultiExecException(
+                $this, $response->getMessage(), 0, new ServerException($response->getMessage())
+            );
         } else {
             $this->onProtocolError('The server did not return a +QUEUED status response.', $command);
         }
@@ -428,13 +462,19 @@ class MultiExec implements ClientContextInterface
             return $this->executeTransaction($callable);
         }
 
-        return $collector->measureOperation(
-            'MULTI',
-            $this->client->getConnection(),
-            function () use ($callable) {
-                return $this->executeTransaction($callable);
-            }
-        );
+        $this->measured = true;
+
+        try {
+            return $collector->measureOperation(
+                'MULTI',
+                $this->client->getConnection(),
+                function () use ($callable) {
+                    return $this->executeTransaction($callable);
+                }
+            );
+        } finally {
+            $this->measured = false;
+        }
     }
 
     /**
@@ -479,7 +519,9 @@ class MultiExec implements ClientContextInterface
             // A cluster transaction queues its commands client-side, so the
             // one rejected by the server is only known once it runs.
             if ($execResponse instanceof ErrorResponseInterface) {
-                throw new AbortedMultiExecException($this, $execResponse->getMessage());
+                throw new AbortedMultiExecException(
+                    $this, $execResponse->getMessage(), 0, new ServerException($execResponse->getMessage())
+                );
             }
 
             // The additional `false` check is needed for Relay,
@@ -489,6 +531,12 @@ class MultiExec implements ClientContextInterface
                     throw new AbortedMultiExecException(
                         $this, 'The current transaction has been aborted by the server.'
                     );
+                }
+
+                if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+                    $collector->recordRetry(new AbortedMultiExecException(
+                        $this, 'The current transaction has been aborted by the server.'
+                    ));
                 }
 
                 continue;

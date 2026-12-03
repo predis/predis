@@ -625,8 +625,14 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         }
 
         $connection->executeCommand(RawCommand::create('ASKING'));
+        $response = $connection->executeCommand($command);
 
-        return $connection->executeCommand($command);
+        // The slots map still points to the node that sent the redirect.
+        if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->setServingNode($connection);
+        }
+
+        return $response;
     }
 
     /**

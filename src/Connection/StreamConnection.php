@@ -26,6 +26,7 @@ use Predis\Protocol\Parser\Strategy\Resp3Strategy;
 use Predis\Protocol\Parser\UnexpectedTypeException;
 use Predis\Response\Error;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
+use Predis\Response\ServerException;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 
@@ -411,7 +412,7 @@ class StreamConnection extends AbstractConnection
                 $response = $this->executeCommand($auth);
 
                 if ($response instanceof ErrorResponseInterface) {
-                    $this->onConnectionError("Failed: {$response->getMessage()}");
+                    $this->onConnectionError("Failed: {$response->getMessage()}", 0, new ServerException($response->getMessage()));
                 }
             }
 
@@ -422,7 +423,7 @@ class StreamConnection extends AbstractConnection
             return;
         }
 
-        $this->onConnectionError("Failed: {$error->getMessage()}");
+        $this->onConnectionError("Failed: {$error->getMessage()}", 0, new ServerException($error->getMessage()));
     }
 
     /**
