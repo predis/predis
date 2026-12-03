@@ -17,6 +17,7 @@ use OpenTelemetry\API\Metrics\HistogramInterface;
 use OpenTelemetry\API\Metrics\MeterInterface;
 use Predis\Client;
 use Predis\Command\CommandInterface;
+use Predis\Command\ScriptCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Cluster\ClusterInterface;
 use Predis\Connection\ConnectionInterface;
@@ -93,6 +94,28 @@ class MetricsCollector
      * @var int
      */
     protected $retryAttempts = 0;
+
+    /**
+     * Node that served the operation being measured, when the connection had to report it.
+     *
+     * @var NodeConnectionInterface|null
+     */
+    protected $servingNode;
+
+    /**
+     * Command of the operation being measured, NULL for pipelines and transactions.
+     *
+     * @var CommandInterface|null
+     */
+    protected $command;
+
+    /**
+     * Error and node behind the next retry, or behind the failure of the operation when no retry is
+     * left, when the code recording them does not know them.
+     *
+     * @var array{0: ErrorResponseInterface, 1: NodeConnectionInterface|null}|null
+     */
+    protected $retryCause;
 
     /**
      * @param MeterInterface $meter
@@ -314,8 +337,23 @@ class MetricsCollector
      */
     public function recordRetry(Throwable $error): void
     {
-        $this->recordInternalError($error);
+        [$cause, $node] = $this->retryCause ?? [$error, null];
+        $this->retryCause = null;
+
+        $this->recordInternalError($cause, $node);
         ++$this->retryAttempts;
+    }
+
+    /**
+     * Reports the error response that makes the operation being measured retry, for a retry recorded
+     * by code that only knows the attempt failed: a cluster transaction aborted by a redirection.
+     *
+     * @param ErrorResponseInterface       $error
+     * @param NodeConnectionInterface|null $node  Node that returned the error, when known.
+     */
+    public function setRetryCause(ErrorResponseInterface $error, ?NodeConnectionInterface $node = null): void
+    {
+        $this->retryCause = [$error, $node];
     }
 
     /**
@@ -332,6 +370,34 @@ class MetricsCollector
         }
 
         $this->recordError($error, $node, true);
+    }
+
+    /**
+     * Records an error returned to the application outside of a measured operation.
+     *
+     * @param Throwable|ErrorResponseInterface $error
+     * @param ConnectionInterface              $connection Connection of the client that met the error.
+     */
+    public function recordReturnedError($error, ConnectionInterface $connection): void
+    {
+        try {
+            $node = $this->resolveNode($connection, null, $error);
+        } catch (Throwable $exception) {
+            $node = null;
+        }
+
+        $this->recordError($error, $node, false);
+    }
+
+    /**
+     * Reports the node that served the operation being measured, for connections that cannot
+     * tell it afterwards: a cluster following an ASK redirect leaves its slots map untouched.
+     *
+     * @param NodeConnectionInterface $node
+     */
+    public function setServingNode(NodeConnectionInterface $node): void
+    {
+        $this->servingNode = $node;
     }
 
     /**
@@ -353,25 +419,37 @@ class MetricsCollector
         ?CommandInterface $command = null,
         ?int $batchSize = null
     ) {
+        // Measurements nest (EVALSHA falling back to EVAL), the state of the outer one is put back at the end.
+        $outer = [$this->retryAttempts, $this->servingNode, $this->command];
+        // The error of the EVAL sent after NOSCRIPT reaches the application through EVALSHA, which counts it.
+        $countError = !($this->command instanceof ScriptCommand && $operation === 'EVAL');
         $this->retryAttempts = 0;
+        $this->servingNode = null;
+        $this->command = $command;
         $start = hrtime(true);
 
         try {
-            $response = $callback();
-        } catch (Throwable $exception) {
-            $this->recordOperation($operation, $start, $connection, $command, $batchSize, $exception);
+            try {
+                $response = $callback();
+            } catch (Throwable $exception) {
+                $this->recordOperation($operation, $start, $connection, $command, $batchSize, $exception, $countError);
 
-            throw $exception;
+                throw $exception;
+            }
+
+            if ($command === null && $batchSize === null && is_array($response)) {
+                $batchSize = count($response);
+            }
+
+            $error = $response instanceof ErrorResponseInterface ? $response : null;
+            $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error, $countError);
+
+            return $response;
+        } finally {
+            [$this->retryAttempts, $this->servingNode, $this->command] = $outer;
+            // A cause that no retry followed must not be reported for a later one.
+            $this->retryCause = null;
         }
-
-        if ($command === null && $batchSize === null && is_array($response)) {
-            $batchSize = count($response);
-        }
-
-        $error = $response instanceof ErrorResponseInterface ? $response : null;
-        $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error);
-
-        return $response;
     }
 
     /**
@@ -381,6 +459,7 @@ class MetricsCollector
      * @param CommandInterface|null                 $command
      * @param int|null                              $batchSize
      * @param Throwable|ErrorResponseInterface|null $error
+     * @param bool                                  $countError FALSE when another operation counts the error.
      */
     protected function recordOperation(
         string $operation,
@@ -388,7 +467,8 @@ class MetricsCollector
         ConnectionInterface $connection,
         ?CommandInterface $command,
         ?int $batchSize,
-        $error
+        $error,
+        bool $countError = true
     ): void {
         $duration = (hrtime(true) - $start) / 1e9;
 
@@ -398,7 +478,13 @@ class MetricsCollector
             $node = null;
         }
 
-        if ($error !== null) {
+        // No retry was left for the reported cause: the operation failed because of it, not of the
+        // exception raised to say so.
+        if ($error !== null && $this->retryCause !== null) {
+            [$error, $node] = $this->retryCause;
+        }
+
+        if ($error !== null && $countError) {
             $this->recordError($error, $node, false);
         }
 
@@ -473,9 +559,10 @@ class MetricsCollector
             return $connection->getCurrent();
         }
 
-        // After a successful command the slots map already points to the node that served it.
+        // After a successful command the slots map already points to the node that served it,
+        // unless the cluster reported another one.
         if ($connection instanceof ClusterInterface && $command !== null && $error === null) {
-            return $connection->getConnectionByCommand($command);
+            return $this->servingNode ?? $connection->getConnectionByCommand($command);
         }
 
         return null;
@@ -531,6 +618,12 @@ class MetricsCollector
     {
         if ($error === null) {
             return [];
+        }
+
+        // An exception raised for a reply of the server wraps it: a connection refused while connecting,
+        // for a wrong password, or a transaction aborted by a command the server rejected.
+        if ($error instanceof Throwable && $error->getPrevious() instanceof ErrorResponseInterface) {
+            $error = $error->getPrevious();
         }
 
         // Error responses and the exceptions created from them carry the error prefix sent by the server.

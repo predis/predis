@@ -317,11 +317,11 @@ class Client implements ClientInterface, IteratorAggregate
         $command = new RawCommand($commandID, $arguments);
         $collector = ObservabilityInstance::getInstance()->getCollector();
 
-        if ($collector === null || !$collector->tracksOperation($commandID)) {
+        if ($collector === null || !$collector->tracksOperation($command->getId())) {
             $response = $this->connection->executeCommand($command);
         } else {
             $response = $collector->measureOperation(
-                $commandID,
+                $command->getId(),
                 $this->connection,
                 function () use ($command) {
                     return $this->connection->executeCommand($command);

@@ -12,6 +12,7 @@
 
 namespace Predis\Connection;
 
+use Exception;
 use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
@@ -227,14 +228,15 @@ abstract class AbstractConnection implements NodeConnectionInterface
     /**
      * Helper method to handle connection errors.
      *
-     * @param  string                 $message Error message.
-     * @param  int                    $code    Error code.
+     * @param  string                 $message  Error message.
+     * @param  int                    $code     Error code.
+     * @param  Exception|null         $previous Error returned by the server, when it caused the failure.
      * @throws CommunicationException
      */
-    protected function onConnectionError($message, $code = 0): void
+    protected function onConnectionError($message, $code = 0, ?Exception $previous = null): void
     {
         CommunicationException::handle(
-            new ConnectionException($this, "$message [{$this->getParameters()}]", $code)
+            new ConnectionException($this, "$message [{$this->getParameters()}]", $code, $previous)
         );
     }
 

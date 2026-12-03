@@ -17,6 +17,9 @@ use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use Predis\Client;
 use Predis\ClientException;
+use Predis\Cluster\RedisStrategy;
+use Predis\Command\CommandInterface;
+use Predis\Command\ScriptCommand;
 use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\FactoryInterface;
@@ -24,8 +27,10 @@ use Predis\Connection\Parameters;
 use Predis\PredisException;
 use Predis\Response\Error;
 use Predis\Response\ServerException;
+use Predis\Response\Status;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\NoBackoff;
+use Predis\Transaction\AbortedMultiExecException;
 use PredisTestCase;
 use RuntimeException;
 
@@ -118,6 +123,245 @@ class ErrorCounterTest extends PredisTestCase
         $this->assertCount(1, $this->errors);
         $this->assertSame('auth', $this->errors[0]['redis.client.errors.category']);
         $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider exceptionsOptionProvider
+     */
+    public function testCountsFailureOfScriptCommandThatFallsBackToEvalOnce(bool $exceptions): void
+    {
+        $this->enableErrorMetrics();
+
+        $command = new class extends ScriptCommand {
+            public function getScript()
+            {
+                return 'return 1';
+            }
+        };
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls(
+                new Error('NOSCRIPT No matching script.'),
+                new Error('ERR Error running script')
+            );
+
+        try {
+            (new Client($connection, ['exceptions' => $exceptions]))->executeCommand($command);
+        } catch (ServerException $exception) {
+            // Expected when exceptions are enabled.
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ERR', $this->errors[0]['db.response.status_code']);
+        $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+    }
+
+    public function exceptionsOptionProvider(): array
+    {
+        return [[true], [false]];
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsErrorRaisedWhileBuildingFluentTransaction(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('executeCommand')->willReturn(new Error('NOAUTH Authentication required.'));
+
+        try {
+            (new Client($connection))->transaction()->set('foo', 'bar');
+            $this->fail('Expected an exception');
+        } catch (PredisException $exception) {
+            // Expected.
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+        $this->assertSame(6379, $this->errors[0]['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsErrorRaisedInTransactionCallbackOnce(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('executeCommand')->willReturn(new Error('NOAUTH Authentication required.'));
+
+        try {
+            (new Client($connection))->transaction(function ($tx) {
+                $tx->set('foo', 'bar');
+            });
+            $this->fail('Expected an exception');
+        } catch (PredisException $exception) {
+            // Expected.
+        }
+
+        $this->assertCount(1, $this->errors);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testClassifiesCommandRejectedWhileQueuedInTransactionByItsReply(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('isConnected')->willReturn(true);
+        $connection
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) {
+                return $command->getId() === 'SET'
+                    ? new Error('NOPERM this user has no permissions to run the set command')
+                    : new Status('OK');
+            });
+
+        try {
+            (new Client($connection))->transaction(function ($tx) {
+                $tx->set('foo', 'bar');
+            });
+            $this->fail('Expected an AbortedMultiExecException');
+        } catch (AbortedMultiExecException $exception) {
+            $this->assertInstanceOf(ServerException::class, $exception->getPrevious());
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ServerException', $this->errors[0]['error.type']);
+        $this->assertSame('NOPERM', $this->errors[0]['db.response.status_code']);
+        $this->assertSame('auth', $this->errors[0]['redis.client.errors.category']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsRedirectionThatMakesClusterTransactionRetry(): void
+    {
+        $this->enableErrorMetrics();
+
+        $slot = (new RedisStrategy())->getSlotByKey('foo');
+
+        $seed = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $seed
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) use ($slot) {
+                return $command->getId() === 'GET'
+                    ? new Error("MOVED $slot 127.0.0.1:6380")
+                    : new Status('OK');
+            });
+
+        $target = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $target
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) {
+                switch ($command->getId()) {
+                    case 'CLUSTER':
+                        return [[0, 16383, ['127.0.0.1', 6380]]];
+                    case 'MULTI':
+                        return new Status('OK');
+                    case 'EXEC':
+                        return ['bar'];
+                    default:
+                        return new Status('QUEUED');
+                }
+            });
+
+        $factory = $this->createMock(FactoryInterface::class);
+        $factory->method('create')->willReturn($target);
+
+        $cluster = new RedisCluster($factory, new Parameters(['protocol' => 2]));
+        $cluster->add($seed);
+
+        $responses = (new Client($cluster))->transaction(['retry' => 1], static function ($tx) {
+            $tx->get('foo');
+        });
+
+        $this->assertSame(['bar'], $responses);
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ServerException', $this->errors[0]['error.type']);
+        $this->assertSame('MOVED', $this->errors[0]['db.response.status_code']);
+        $this->assertSame(6379, $this->errors[0]['server.port']);
+        $this->assertTrue($this->errors[0]['redis.client.errors.internal']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsReplyThatAbortsClusterTransactionWithoutRetriesLeft(): void
+    {
+        $this->enableErrorMetrics();
+
+        $node = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $node
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) {
+                return $command->getId() === 'GET'
+                    ? new Error('CLUSTERDOWN The cluster is down')
+                    : new Status('OK');
+            });
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters(['protocol' => 2]));
+        $cluster->useClusterSlots(false);
+        $cluster->add($node);
+
+        try {
+            (new Client($cluster))->transaction(static function ($tx) {
+                $tx->get('foo');
+            });
+            $this->fail('Expected an AbortedMultiExecException');
+        } catch (AbortedMultiExecException $exception) {
+            // Expected.
+        }
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('ServerException', $this->errors[0]['error.type']);
+        $this->assertSame('CLUSTERDOWN', $this->errors[0]['db.response.status_code']);
+        $this->assertSame(6379, $this->errors[0]['server.port']);
+        $this->assertFalse($this->errors[0]['redis.client.errors.internal']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsErrorOfCommandExecutedWhileAnotherOperationIsMeasured(): void
+    {
+        $this->enableErrorMetrics();
+
+        $failing = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $failing->method('executeCommand')->willReturn(new Error('WRONGTYPE Operation against a key'));
+        $other = new Client($failing, ['exceptions' => false]);
+
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection->method('isConnected')->willReturn(true);
+        $connection
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) {
+                switch ($command->getId()) {
+                    case 'MULTI':
+                        return new Status('OK');
+                    case 'EXEC':
+                        return [new Status('OK')];
+                    default:
+                        return new Status('QUEUED');
+                }
+            });
+
+        // The callback of a transaction runs while the transaction is being measured.
+        (new Client($connection))->transaction(function ($tx) use ($other) {
+            $other->get('foo');
+            $tx->set('foo', 'bar');
+        });
+
+        $this->assertCount(1, $this->errors);
+        $this->assertSame('WRONGTYPE', $this->errors[0]['db.response.status_code']);
     }
 
     /**
