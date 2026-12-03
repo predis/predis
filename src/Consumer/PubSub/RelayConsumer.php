@@ -12,7 +12,10 @@
 
 namespace Predis\Consumer\PubSub;
 
+use Predis\Command\CommandInterface;
 use Predis\NotSupportedException;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 
 /**
  * Relay PUB/SUB consumer.
@@ -36,9 +39,9 @@ class RelayConsumer extends Consumer
 
         $command->setRawArguments([
             $command->getArguments(),
-            static function ($relay, $channel, $message) use ($callback) {
+            function ($relay, $channel, $message) use ($callback) {
                 if (!is_null($message)) {
-                    self::recordReceivedMessage($channel);
+                    $this->recordReceivedMessage($channel);
                 }
 
                 $callback((object) [
@@ -49,7 +52,7 @@ class RelayConsumer extends Consumer
             },
         ]);
 
-        $this->client->getConnection()->executeCommand($command);
+        $this->executeSubscription($command);
 
         $this->invalidate();
     }
@@ -71,9 +74,9 @@ class RelayConsumer extends Consumer
 
         $command->setRawArguments([
             $command->getArguments(),
-            static function ($relay, $pattern, $channel, $message) use ($callback) {
+            function ($relay, $pattern, $channel, $message) use ($callback) {
                 if (!is_null($message)) {
-                    self::recordReceivedMessage($channel);
+                    $this->recordReceivedMessage($channel);
                 }
 
                 $callback((object) [
@@ -85,9 +88,34 @@ class RelayConsumer extends Consumer
             },
         ]);
 
-        $this->client->getConnection()->executeCommand($command);
+        $this->executeSubscription($command);
 
         $this->invalidate();
+    }
+
+    /**
+     * Sends a subscription, which blocks while Relay delivers the messages to its callback.
+     * It can open the connection, which is recorded with the custom attributes of the client.
+     *
+     * @param CommandInterface $command
+     */
+    private function executeSubscription(CommandInterface $command): void
+    {
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            $this->client->getConnection()->executeCommand($command);
+
+            return;
+        }
+
+        $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
+
+        try {
+            $this->client->getConnection()->executeCommand($command);
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
     }
 
     /**

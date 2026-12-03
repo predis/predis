@@ -16,6 +16,7 @@ use Predis\Command\Processor\ProcessorInterface;
 use Predis\Connection\FactoryInterface;
 use Predis\Connection\ParametersInterface;
 use Predis\Himport\HimportOptions;
+use Predis\Observability\OTelConfig;
 
 /**
  * @property callable                  $aggregate       Custom aggregate connection initializer
@@ -29,6 +30,7 @@ use Predis\Himport\HimportOptions;
  * @property int                       $readTimeout     Timeout in milliseconds between read operations on reading from multiple connections.
  * @property string|string[]           $upstream_driver Upstream driver info for CLIENT SETINFO.
  * @property HimportOptions            $himport         HIMPORT fieldset registry and auto-recovery configuration.
+ * @property OTelConfig|null           $otel_config     OpenTelemetry configuration of the client, only its custom attributes are used.
  */
 interface OptionsInterface
 {

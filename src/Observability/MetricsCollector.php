@@ -118,6 +118,13 @@ class MetricsCollector
     protected $retryCause;
 
     /**
+     * Custom attributes of the client that is working, added after the ones of the configuration.
+     *
+     * @var array<string, mixed>
+     */
+    protected $clientAttributes = [];
+
+    /**
      * @param MeterInterface $meter
      * @param MetricsConfig  $config
      */
@@ -676,15 +683,34 @@ class MetricsCollector
     }
 
     /**
+     * Sets the custom attributes of the client that starts working. They are added to every
+     * measurement until the caller puts back the returned ones, once the client is done.
+     *
+     * Code that records without knowing its client, such as retries and new connections,
+     * gets the attributes of the client it works for this way.
+     *
+     * @param  array<string, mixed> $attributes
+     * @return array<string, mixed> Attributes that were set until now.
+     */
+    public function setClientAttributes(array $attributes): array
+    {
+        $previous = $this->clientAttributes;
+        $this->clientAttributes = $attributes;
+
+        return $previous;
+    }
+
+    /**
      * Completes metric specific attributes with the ones shared by every metric.
-     * Custom attributes are applied last, so they win over built-in ones.
+     * Custom attributes are applied last, the ones of the client after the ones of the
+     * configuration, so they win over built-in ones.
      *
      * @param  array<string, mixed> $attributes
      * @return array<string, mixed>
      */
     public function buildAttributes(array $attributes = []): array
     {
-        return $this->config->getCustomAttributes() + $attributes + [
+        return $this->clientAttributes + $this->config->getCustomAttributes() + $attributes + [
             'db.system.name' => 'redis',
             'redis.client.library' => 'predis:' . Client::VERSION,
         ];
