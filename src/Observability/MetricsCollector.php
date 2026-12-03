@@ -256,10 +256,11 @@ class MetricsCollector
                 $attributes = $this->buildAttributes($group + $name);
 
                 foreach ((array) $entries as $entryKey => $entry) {
-                    // Entries come as [id, fields] or, with Relay, as id => fields.
-                    $id = is_string($entry[0] ?? null) ? $entry[0] : $entryKey;
+                    // Entries come as [id, fields] or, with Relay, as id => fields. An ID is never an
+                    // integer key, while a field of the entry can be named "0".
+                    $id = is_int($entryKey) ? ($entry[0] ?? null) : $entryKey;
 
-                    if (preg_match('/^(\d+)-\d+$/', (string) $id, $matches)) {
+                    if (is_string($id) && preg_match('/^(\d+)-\d+$/', $id, $matches)) {
                         $this->streamLag->record(max(0, $now - $matches[1] / 1000), $attributes);
                     }
                 }
