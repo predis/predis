@@ -119,7 +119,6 @@ Every change has to keep these true.
 | `db.system.name` | always | always | always | always | always |
 | `redis.client.library` | always | always | always | always | always |
 | `db.operation.name` | always | | | | |
-| `db.operation.batch.size` | pipelines and transactions | | | | |
 | `redis.client.operation.retry_attempts` | always | always | | | |
 | `db.namespace` | node known | | always | | |
 | `server.address` | node known | node known | always | | |
@@ -143,11 +142,10 @@ Every change has to keep these true.
 | `db.system.name` | `redis` |
 | `redis.client.library` | `predis:` followed by `Client::VERSION` |
 | `db.operation.name` | The command ID in upper case (`GET`, `EVALSHA`), `PIPELINE` or `MULTI` |
-| `db.operation.batch.size` | Pipeline: the number of queued commands. Transaction: the number of responses of `EXEC`, absent when the transaction fails |
 | `redis.client.operation.retry_attempts` | Retries made by Predis for the operation. On an error that is retried, the retries already made when it happened |
 | `db.namespace` | The `database` connection parameter as a string, `0` when not set. A later `SELECT` is not tracked |
 | `server.address`, `server.port` | The `host` and `port` connection parameters of the node. For a UNIX socket, the path and no port |
-| `network.peer.address`, `network.peer.port` | The resolved address of the socket, from `StreamConnection::getPeerName()`. With Relay, which does not expose it, a copy of `server.address` and `server.port` |
+| `network.peer.address`, `network.peer.port` | The resolved address of the socket, from `StreamConnection::getPeerName()`, read when the connection opens. When it is not known (Relay does not expose it, a connection that could not be opened has none), a copy of `server.address` and `server.port` |
 | `error.type` | `ServerException` for any reply of the server, otherwise the class name of the exception without its namespace |
 | `redis.client.errors.category` | `auth`, `network`, `server` or `other`, see [Errors](#errors) |
 | `db.response.status_code` | The prefix of the error reply (`WRONGTYPE`, `MOVED`). Absent when the reply does not start with one |
@@ -172,6 +170,7 @@ attributes of the measurement and the two shared ones.
 | `MultiExec::executeCommand()` | `recordReturnedError()` | An error raised while `MULTI` or a queued command is sent before `execute()`, with the fluent interface |
 | `MultiExec::executeTransaction()` | `recordRetry()` | A transaction aborted by the server that is run again |
 | `ClusterConnectionStrategy::abortTransaction()` | `setRetryCause()` | The reply and the node that aborted a cluster transaction |
+| `ClusterConnectionStrategy::setSlotAndExecute()` | `setServingNode()` | The node that holds a cluster transaction |
 | `Retry::callWithRetry()` | `recordRetry()` | Every failure that is retried |
 | `AbstractConnection::connect()` and `onConnected()` | `startConnectionTimer()`, `recordConnectionCreateTime()` | The time to open a connection |
 | `RedisCluster::onErrorResponse()` | `recordInternalError()` | `MOVED`, `READONLY` and followed `ASK` replies |
@@ -212,7 +211,7 @@ What each operation covers:
 | Property | Meaning | Lifetime |
 | --- | --- | --- |
 | `$retryAttempts` | Retries of the operation being measured | Reset when a measurement starts, restored when it ends |
-| `$servingNode` | Node reported by the cluster after an `ASK` redirect | Same |
+| `$servingNode` | Node reported by the cluster after an `ASK` redirect, or by a cluster transaction | Same |
 | `$command` | Command being measured, `null` for pipelines and transactions | Same |
 | `$retryCause` | Reply and node behind the next retry, or behind the failure when no retry is left | Consumed by `recordRetry()`, cleared when a measurement ends |
 
@@ -230,10 +229,15 @@ counted, because it reaches the application through `EVALSHA`, which counts it. 
 | The error is a `CommunicationException` | The connection that raised it |
 | The client is connected to a single node | That node |
 | Replication | The connection currently selected |
-| Cluster, single command, success | The node reported after an `ASK` redirect, otherwise the owner of the slot |
+| Cluster, transaction | The node reported by the transaction strategy |
+| Cluster, pipeline | Unknown: a pipeline spans several nodes |
+| Cluster, single command that got a reply, an error included | The node reported after an `ASK` redirect, otherwise the owner of the slot |
 | Cluster, anything else | Unknown: no node attributes |
 
 A reply reported with `setRetryCause()` brings its own node and replaces the result.
+
+`nodeAttributes()` keeps the attributes of each connection in a `WeakMap` and builds them again only
+when the peer name of the connection changes.
 
 ## Errors
 
@@ -384,7 +388,7 @@ The second command runs connected tests: use a Redis instance that holds no data
 
 | Change | What to do |
 | --- | --- |
-| A new way to execute commands | Wrap it like `Client::executeCommand()`: ask `tracksOperation()`, then call `measureOperation()` with the command, or with the batch size for several commands |
+| A new way to execute commands | Wrap it like `Client::executeCommand()`: ask `tracksOperation()`, then call `measureOperation()` with the command, or without one for several commands |
 | An exception raised for a reply of the server | Pass a `ServerException` with the reply as the previous exception, so that it is classified by the reply |
 | A new retry loop | Use `Retry::callWithRetry()`, or call `recordRetry()` before each new attempt. When the code that retries does not know the reply that caused it, report it with `setRetryCause()` |
 | A new connection class | Call `onConnected()` at the end of `connect()` |

@@ -411,6 +411,22 @@ class ClusterConnectionStrategy implements StrategyInterface
         $this->assertConnectionNotLost();
 
         try {
+            return $this->executeOnNode($command);
+        } finally {
+            // Every command of the transaction runs on this node, the cluster connection cannot tell which.
+            if ($this->nodeConnection && $collector = ObservabilityInstance::getInstance()->getCollector()) {
+                $collector->setServingNode($this->nodeConnection);
+            }
+        }
+    }
+
+    /**
+     * @param  CommandInterface $command
+     * @return mixed
+     */
+    private function executeOnNode(CommandInterface $command)
+    {
+        try {
             if (null !== $this->slot) {
                 $command->setSlot($this->slot);
             }
