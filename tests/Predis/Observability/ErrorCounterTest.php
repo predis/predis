@@ -24,6 +24,8 @@ use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\FactoryInterface;
 use Predis\Connection\Parameters;
+use Predis\Connection\Replication\ReplicationInterface;
+use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\PredisException;
 use Predis\Response\Error;
 use Predis\Response\ServerException;
@@ -407,6 +409,65 @@ class ErrorCounterTest extends PredisTestCase
             $this->assertSame($attempt, $attributes['redis.client.operation.retry_attempts']);
             $this->assertSame('127.0.0.1', $attributes['server.address']);
         }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsRetriedFailureThatIsNotCommunicationErrorWithItsNode(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection(['retry' => new Retry(new NoBackoff(), 3)]);
+        $connection
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls($this->throwException(new StreamInitException('Connection refused')), 'bar');
+
+        $this->assertSame('bar', (new Client($connection))->get('foo'));
+
+        $this->assertCount(1, $this->errors);
+        $this->assertTrue($this->errors[0]['redis.client.errors.internal']);
+        $this->assertSame('127.0.0.1', $this->errors[0]['server.address']);
+        $this->assertSame(6379, $this->errors[0]['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsRetriesOfEachFluentTransactionCommandFromZero(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection(['retry' => new Retry(new NoBackoff(), 1)]);
+        $connection->method('executeCommand')->willThrowException(new ConnectionException($connection, 'boom'));
+        $client = new Client($connection);
+
+        for ($i = 0; $i < 2; ++$i) {
+            try {
+                $client->transaction()->set('foo', 'bar');
+                $this->fail('Expected a ConnectionException');
+            } catch (ConnectionException $exception) {
+                // Expected.
+            }
+        }
+
+        $this->assertSame([true, false, true, false], array_column($this->errors, 'redis.client.errors.internal'));
+        $this->assertSame([0, 1, 0, 1], array_column($this->errors, 'redis.client.operation.retry_attempts'));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDoesNotResolveNodeOfSuccessfulOperationWhenDurationIsNotTracked(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->createMock(ReplicationInterface::class);
+        $connection->expects($this->never())->method('getCurrent');
+        $connection->method('executeCommand')->willReturn('bar');
+
+        $this->assertSame('bar', (new Client($connection))->get('foo'));
+        $this->assertSame([], $this->errors);
     }
 
     /**

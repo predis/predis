@@ -249,11 +249,9 @@ class MultiExec implements ClientContextInterface
         $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
 
         try {
-            return $this->queueCommand($command);
-        } catch (Throwable $exception) {
-            $collector->recordReturnedError($exception, $this->client->getConnection());
-
-            throw $exception;
+            return $collector->countErrors($this->client->getConnection(), function () use ($command) {
+                return $this->queueCommand($command);
+            });
         } finally {
             $collector->setClientAttributes($outer);
         }
