@@ -42,6 +42,11 @@ class MetricsConfig
     ];
 
     /**
+     * @var array<string, bool>
+     */
+    private $tracked = [];
+
+    /**
      * Supported options:
      *
      *  - enabled (bool): emit metrics, default false.
@@ -100,13 +105,16 @@ class MetricsConfig
      */
     public function shouldTrackCommand(string $commandId): bool
     {
-        $commandId = strtoupper($commandId);
-
-        if ($this->options['include_commands']) {
-            return in_array($commandId, $this->options['include_commands'], true);
+        // Runs for every command: the decision is kept per ID as given, command IDs are a small set.
+        if (isset($this->tracked[$commandId])) {
+            return $this->tracked[$commandId];
         }
 
-        return !in_array($commandId, $this->options['exclude_commands'], true);
+        $upper = strtoupper($commandId);
+
+        return $this->tracked[$commandId] = $this->options['include_commands']
+            ? in_array($upper, $this->options['include_commands'], true)
+            : !in_array($upper, $this->options['exclude_commands'], true);
     }
 
     /**
