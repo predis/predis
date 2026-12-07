@@ -45,6 +45,16 @@ class MetricsCollector
     protected $config;
 
     /**
+     * @var array<string, mixed>
+     */
+    private $customAttributes;
+
+    /**
+     * @var array<string, mixed>
+     */
+    private $sharedAttributes;
+
+    /**
      * @var HistogramInterface|null
      */
     protected $operationDuration;
@@ -69,6 +79,11 @@ class MetricsCollector
     {
         $this->meter = $meter;
         $this->config = $config;
+        $this->customAttributes = $config->getCustomAttributes();
+        $this->sharedAttributes = [
+            'db.system.name' => 'redis',
+            'redis.client.library' => 'predis:' . Client::VERSION,
+        ];
 
         if ($config->isGroupEnabled(MetricGroup::COMMAND)) {
             $this->operationDuration = $meter->createHistogram(
@@ -322,9 +337,6 @@ class MetricsCollector
      */
     public function buildAttributes(array $attributes = []): array
     {
-        return $this->config->getCustomAttributes() + $attributes + [
-            'db.system.name' => 'redis',
-            'redis.client.library' => 'predis:' . Client::VERSION,
-        ];
+        return $this->customAttributes + $attributes + $this->sharedAttributes;
     }
 }
