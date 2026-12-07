@@ -329,7 +329,7 @@ class Stream implements StreamInterface
             return null;
         }
 
-        return @stream_socket_get_name($this->stream, true) ?: null;
+        return stream_socket_get_name($this->stream, true) ?: null;
     }
 
     /**

@@ -100,6 +100,8 @@ class ErrorCounterTest extends PredisTestCase
             'redis.client.library' => 'predis:' . Client::VERSION,
             'server.address' => 'redis.example',
             'server.port' => 6380,
+            'network.peer.address' => 'redis.example',
+            'network.peer.port' => 6380,
             'error.type' => 'ServerException',
             'db.response.status_code' => 'WRONGTYPE',
             'redis.client.errors.category' => 'server',

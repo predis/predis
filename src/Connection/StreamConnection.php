@@ -21,6 +21,7 @@ use Predis\Connection\Resource\StreamFactory;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushNotificationException;
 use Predis\Consumer\Push\PushResponse;
+use Predis\Observability\ObservabilityInstance;
 use Predis\Protocol\Parser\Strategy\Resp2Strategy;
 use Predis\Protocol\Parser\Strategy\Resp3Strategy;
 use Predis\Protocol\Parser\UnexpectedTypeException;
@@ -101,6 +102,11 @@ class StreamConnection extends AbstractConnection
         }
 
         $this->peerName = null;
+
+        // Read while the socket is open: a failure of the first operation closes it before it is recorded.
+        if (ObservabilityInstance::getInstance()->getCollector()) {
+            $this->getPeerName();
+        }
 
         if ($this->initCommands) {
             $responses = $this->sendPipeline($this->initCommands);
