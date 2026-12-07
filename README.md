@@ -746,9 +746,13 @@ each command as seen by the application, retries and cluster redirects included:
   by Relay are not visible to Predis and are not counted.
 - `db.namespace` is the database selected when connecting, later `SELECT` commands are not tracked.
 - `server.address` and `server.port` are the connection parameters of the node, while
-  `network.peer.address` and `network.peer.port` are the resolved address of the socket (with Relay,
-  which does not expose it, they repeat the connection parameters). With aggregate connections they are reported only when the node is known: always with
-  replication, and for commands that succeeded or failed with a connection error with cluster.
+  `network.peer.address` and `network.peer.port` are the resolved address of the socket. They repeat
+  the connection parameters when that address is not known: with Relay, which does not expose it, and
+  for a connection that could not be opened.
+- With aggregate connections the node attributes are reported only when the node is known: always with
+  replication. With cluster, for commands that got a reply or failed with a connection error, and for
+  transactions. A pipeline on a cluster spans several nodes and reports one only when it fails with a
+  connection error.
 
 The `resiliency` group reports `redis.client.errors`, a counter of the errors met by the client:
 
