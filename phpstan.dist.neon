@@ -35,9 +35,11 @@ parameters:
     - message: "#^Access to an undefined property Predis\\\\Connection\\\\ParametersInterface\\:\\:\\$role\\.$#"
       count: 1
       path: src/Connection/Replication/SentinelReplication.php
-    # Optional dependency (open-telemetry/api) that cannot be installed on PHP < 8.1
-    - message: "#OpenTelemetry\\\\API\\\\#"
+    # Optional dependency (open-telemetry/api) that cannot be installed on PHP < 8.1: only its
+    # missing classes are ignored, and nothing is reported when it is installed
+    - message: "#(unknown class|invalid type|invalid return type|^Class|^Instantiated class) OpenTelemetry\\\\API\\\\#"
       path: src/Observability/*
+      reportUnmatched: false
     # try/catch problems
     - message: "#^Variable \\$connection might not be defined\\.$#"
       count: 1

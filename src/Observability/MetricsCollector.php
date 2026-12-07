@@ -33,6 +33,16 @@ class MetricsCollector
     protected $config;
 
     /**
+     * @var array<string, mixed>
+     */
+    private $customAttributes;
+
+    /**
+     * @var array<string, mixed>
+     */
+    private $sharedAttributes;
+
+    /**
      * @param MeterInterface $meter
      * @param MetricsConfig  $config
      */
@@ -40,6 +50,11 @@ class MetricsCollector
     {
         $this->meter = $meter;
         $this->config = $config;
+        $this->customAttributes = $config->getCustomAttributes();
+        $this->sharedAttributes = [
+            'db.system.name' => 'redis',
+            'redis.client.library' => 'predis:' . Client::VERSION,
+        ];
     }
 
     /**
@@ -59,9 +74,6 @@ class MetricsCollector
      */
     public function buildAttributes(array $attributes = []): array
     {
-        return $this->config->getCustomAttributes() + $attributes + [
-            'db.system.name' => 'redis',
-            'redis.client.library' => 'predis:' . Client::VERSION,
-        ];
+        return $this->customAttributes + $attributes + $this->sharedAttributes;
     }
 }
