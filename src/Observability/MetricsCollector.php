@@ -105,6 +105,13 @@ class MetricsCollector
     protected $command;
 
     /**
+     * Connection of the client running the operation being measured.
+     *
+     * @var ConnectionInterface|null
+     */
+    protected $connection;
+
+    /**
      * Error and node behind the next retry, or behind the failure of the operation when no retry is
      * left, when the code recording them does not know them.
      *
@@ -220,6 +227,13 @@ class MetricsCollector
     {
         if ($node === null && $error instanceof CommunicationException) {
             $node = $error->getConnection();
+        } elseif ($node === null && $this->connection !== null) {
+            // A refused connection or an error reply that is retried: the node is found like at the end of the operation.
+            try {
+                $node = $this->resolveNode($this->connection, $this->command, $error);
+            } catch (Throwable $exception) {
+                $node = null;
+            }
         }
 
         $this->recordError($error, $node, true);
@@ -240,6 +254,32 @@ class MetricsCollector
         }
 
         $this->recordError($error, $node, false);
+    }
+
+    /**
+     * Runs code that is not a measured operation and counts the error it raises as returned to the
+     * application. Retries are counted from zero, like in a measured operation.
+     *
+     * @param  ConnectionInterface $connection Connection of the client running the code.
+     * @param  callable            $callback
+     * @return mixed
+     * @throws Throwable
+     */
+    public function countErrors(ConnectionInterface $connection, callable $callback)
+    {
+        $outer = [$this->retryAttempts, $this->servingNode, $this->command, $this->connection];
+        [$this->retryAttempts, $this->servingNode, $this->command, $this->connection] = [0, null, null, $connection];
+
+        try {
+            return $callback();
+        } catch (Throwable $exception) {
+            $this->recordReturnedError($exception, $connection);
+
+            throw $exception;
+        } finally {
+            [$this->retryAttempts, $this->servingNode, $this->command, $this->connection] = $outer;
+            $this->retryCause = null;
+        }
     }
 
     /**
@@ -270,12 +310,13 @@ class MetricsCollector
         ?CommandInterface $command = null
     ) {
         // Measurements nest (EVALSHA falling back to EVAL), the state of the outer one is put back at the end.
-        $outer = [$this->retryAttempts, $this->servingNode, $this->command];
+        $outer = [$this->retryAttempts, $this->servingNode, $this->command, $this->connection];
         // The error of the EVAL sent after NOSCRIPT reaches the application through EVALSHA, which counts it.
         $countError = !($this->command instanceof ScriptCommand && $operation === 'EVAL');
         $this->retryAttempts = 0;
         $this->servingNode = null;
         $this->command = $command;
+        $this->connection = $connection;
         $start = hrtime(true);
 
         try {
@@ -292,7 +333,7 @@ class MetricsCollector
 
             return $response;
         } finally {
-            [$this->retryAttempts, $this->servingNode, $this->command] = $outer;
+            [$this->retryAttempts, $this->servingNode, $this->command, $this->connection] = $outer;
             // A cause that no retry followed must not be reported for a later one.
             $this->retryCause = null;
         }
@@ -315,6 +356,12 @@ class MetricsCollector
         bool $countError = true
     ): void {
         $duration = (hrtime(true) - $start) / 1e9;
+        $tracksDuration = $this->tracksDuration($operation);
+
+        // The common case with the default groups: a success, and no duration to record.
+        if ($error === null && !$tracksDuration) {
+            return;
+        }
 
         try {
             $node = $this->resolveNode($connection, $command, $error);
@@ -332,7 +379,7 @@ class MetricsCollector
             $this->recordError($error, $node, false);
         }
 
-        if (!$this->tracksDuration($operation)) {
+        if (!$tracksDuration) {
             return;
         }
 
