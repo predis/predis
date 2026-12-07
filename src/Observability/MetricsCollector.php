@@ -22,13 +22,13 @@ use Predis\CommunicationException;
 use Predis\Connection\Cluster\ClusterInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
-use Predis\Connection\RelayConnection;
 use Predis\Connection\Replication\ReplicationInterface;
 use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Connection\StreamConnection;
 use Predis\PredisException;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Throwable;
+use WeakMap;
 
 /**
  * Owns the OpenTelemetry instruments of the enabled metric groups and records measurements on them.
@@ -135,6 +135,13 @@ class MetricsCollector
     protected $clientAttributes = [];
 
     /**
+     * Attributes of each connection with the peer name they were built for.
+     *
+     * @var WeakMap<NodeConnectionInterface, array{string|null, array<string, mixed>}>
+     */
+    private $nodeAttributes;
+
+    /**
      * @param MeterInterface $meter
      * @param MetricsConfig  $config
      */
@@ -142,6 +149,8 @@ class MetricsCollector
     {
         $this->meter = $meter;
         $this->config = $config;
+        // The collector needs open-telemetry/api, so PHP 8.1 or newer.
+        $this->nodeAttributes = new WeakMap();
         $this->customAttributes = $config->getCustomAttributes();
         $this->sharedAttributes = [
             'db.system.name' => 'redis',
@@ -430,8 +439,6 @@ class MetricsCollector
      * @param  ConnectionInterface   $connection Connection of the client running the operation.
      * @param  callable              $callback   Executes the operation and returns its response.
      * @param  CommandInterface|null $command    Command being executed, NULL for pipelines and transactions.
-     * @param  int|null              $batchSize  Number of commands in a pipeline or transaction, defaults
-     *                                           to the number of responses.
      * @return mixed
      * @throws Throwable
      */
@@ -439,8 +446,7 @@ class MetricsCollector
         string $operation,
         ConnectionInterface $connection,
         callable $callback,
-        ?CommandInterface $command = null,
-        ?int $batchSize = null
+        ?CommandInterface $command = null
     ) {
         // Measurements nest (EVALSHA falling back to EVAL), the state of the outer one is put back at the end.
         $outer = [$this->retryAttempts, $this->servingNode, $this->command];
@@ -455,17 +461,13 @@ class MetricsCollector
             try {
                 $response = $callback();
             } catch (Throwable $exception) {
-                $this->recordOperation($operation, $start, $connection, $command, $batchSize, $exception, $countError);
+                $this->recordOperation($operation, $start, $connection, $command, $exception, $countError);
 
                 throw $exception;
             }
 
-            if ($command === null && $batchSize === null && is_array($response)) {
-                $batchSize = count($response);
-            }
-
             $error = $response instanceof ErrorResponseInterface ? $response : null;
-            $this->recordOperation($operation, $start, $connection, $command, $batchSize, $error, $countError);
+            $this->recordOperation($operation, $start, $connection, $command, $error, $countError);
 
             return $response;
         } finally {
@@ -480,7 +482,6 @@ class MetricsCollector
      * @param int|float                             $start      Value of hrtime(true) when the operation started.
      * @param ConnectionInterface                   $connection
      * @param CommandInterface|null                 $command
-     * @param int|null                              $batchSize
      * @param Throwable|ErrorResponseInterface|null $error
      * @param bool                                  $countError FALSE when another operation counts the error.
      */
@@ -489,7 +490,6 @@ class MetricsCollector
         $start,
         ConnectionInterface $connection,
         ?CommandInterface $command,
-        ?int $batchSize,
         $error,
         bool $countError = true
     ): void {
@@ -520,10 +520,6 @@ class MetricsCollector
                 'db.operation.name' => $operation,
                 'redis.client.operation.retry_attempts' => $this->retryAttempts,
             ];
-
-            if ($batchSize !== null) {
-                $attributes['db.operation.batch.size'] = $batchSize;
-            }
 
             $attributes += $this->nodeAttributes($node);
             $attributes += $this->errorAttributes($error);
@@ -582,9 +578,18 @@ class MetricsCollector
             return $connection->getCurrent();
         }
 
-        // After a successful command the slots map already points to the node that served it,
-        // unless the cluster reported another one.
-        if ($connection instanceof ClusterInterface && $command !== null && $error === null) {
+        if (!$connection instanceof ClusterInterface) {
+            return null;
+        }
+
+        // A transaction runs on one node, reported by its strategy. A pipeline spans several.
+        if ($command === null) {
+            return $this->servingNode;
+        }
+
+        // After a command that got a reply, an error included, the slots map already points to
+        // the node that sent it, unless the cluster reported another one.
+        if ($error === null || $error instanceof ErrorResponseInterface) {
             return $this->servingNode ?? $connection->getConnectionByCommand($command);
         }
 
@@ -601,6 +606,13 @@ class MetricsCollector
             return [];
         }
 
+        $peer = $node instanceof StreamConnection ? $node->getPeerName() : null;
+
+        // Built once per connection, and again when it reconnects to another address.
+        if (isset($this->nodeAttributes[$node]) && $this->nodeAttributes[$node][0] === $peer) {
+            return $this->nodeAttributes[$node][1];
+        }
+
         $parameters = $node->getParameters();
         // The database selected when connecting, a later SELECT is not tracked.
         $attributes = ['db.namespace' => (string) ($parameters->database ?? 0)];
@@ -612,23 +624,22 @@ class MetricsCollector
             $attributes['server.port'] = (int) $parameters->port;
         }
 
-        if ($node instanceof StreamConnection && null !== $peer = $node->getPeerName()) {
-            $separator = strrpos($peer, ':');
-
-            if ($separator === false) {
-                $attributes['network.peer.address'] = $peer;
-            } else {
-                $attributes['network.peer.address'] = trim(substr($peer, 0, $separator), '[]');
-                $attributes['network.peer.port'] = (int) substr($peer, $separator + 1);
-            }
-        } elseif ($node instanceof RelayConnection) {
-            // Relay does not expose the resolved address of its socket, the configured one is the closest known.
+        if ($peer === null) {
+            // Relay does not expose the resolved address of its socket, and a connection that never
+            // opened has none: the configured address is the closest known.
             $attributes['network.peer.address'] = $attributes['server.address'];
 
             if (isset($attributes['server.port'])) {
                 $attributes['network.peer.port'] = $attributes['server.port'];
             }
+        } elseif (false === $separator = strrpos($peer, ':')) {
+            $attributes['network.peer.address'] = $peer;
+        } else {
+            $attributes['network.peer.address'] = trim(substr($peer, 0, $separator), '[]');
+            $attributes['network.peer.port'] = (int) substr($peer, $separator + 1);
         }
+
+        $this->nodeAttributes[$node] = [$peer, $attributes];
 
         return $attributes;
     }

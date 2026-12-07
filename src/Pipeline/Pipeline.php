@@ -327,9 +327,7 @@ class Pipeline implements ClientContextInterface
                             $connection,
                             function () use ($connection) {
                                 return $this->executePipeline($connection, $this->pipeline);
-                            },
-                            null,
-                            count($this->pipeline)
+                            }
                         );
                     }
                 } catch (Throwable $exception) {
