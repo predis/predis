@@ -77,6 +77,10 @@ jobs:
         with:
           dependency-versions: highest
 
+      # Optional dependency that cannot be part of require-dev: it does not support PHP < 8.1.
+      - name: Install OpenTelemetry API
+        run: composer require --dev --no-interaction open-telemetry/api
+
       - name: Check PSR-4 mapping
         run: composer dump-autoload --no-interaction --optimize --strict-psr
 
