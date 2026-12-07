@@ -167,7 +167,7 @@ attributes of the measurement and the two shared ones.
 | `Client::executeRaw()` | `measureOperation()` | Duration and error of a raw command |
 | `Pipeline::flushPipeline()` | `measureOperation('PIPELINE')` with the number of queued commands | One operation per flush |
 | `MultiExec::execute()` | `measureOperation('MULTI')` | One operation per transaction |
-| `MultiExec::executeCommand()` | `recordReturnedError()` | An error raised while `MULTI` or a queued command is sent before `execute()`, with the fluent interface |
+| `MultiExec::executeCommand()` | `countErrors()` | An error raised while `MULTI` or a queued command is sent before `execute()`, with the fluent interface. Retries are counted from zero for each command |
 | `MultiExec::executeTransaction()` | `recordRetry()` | A transaction aborted by the server that is run again |
 | `ClusterConnectionStrategy::abortTransaction()` | `setRetryCause()` | The reply and the node that aborted a cluster transaction |
 | `ClusterConnectionStrategy::setSlotAndExecute()` | `setServingNode()` | The node that holds a cluster transaction |
@@ -190,12 +190,14 @@ Retries and cluster redirects happen inside it.
     is enabled, and the name passes the command filters). With the default groups every operation is
     therefore measured.
 2. `measureOperation()` saves the state of an enclosing measurement, resets the retry count and the
-    serving node, remembers the command and takes the time with `hrtime(true)`.
+    serving node, remembers the command and the connection, and takes the time with `hrtime(true)`.
 3. It runs the callback. An exception is recorded as the error of the operation and rethrown. A
     returned error response object, which is what the application gets with `exceptions` disabled, is
     recorded as the error too. Anything else is a success.
-4. `recordOperation()` resolves the node, counts the error on `redis.client.errors` and, when the
-    duration of this operation is recorded, adds one value to `db.client.operation.duration`.
+4. `recordOperation()` returns at once for a success whose duration is not recorded, the common case
+    with the default groups. Otherwise it resolves the node, counts the error on `redis.client.errors`
+    and, when the duration of this operation is recorded, adds one value to
+    `db.client.operation.duration`.
 5. The state of the enclosing measurement is put back.
 
 What each operation covers:
@@ -213,6 +215,7 @@ What each operation covers:
 | `$retryAttempts` | Retries of the operation being measured | Reset when a measurement starts, restored when it ends |
 | `$servingNode` | Node reported by the cluster after an `ASK` redirect, or by a cluster transaction | Same |
 | `$command` | Command being measured, `null` for pipelines and transactions | Same |
+| `$connection` | Connection of the client running the operation being measured | Same |
 | `$retryCause` | Reply and node behind the next retry, or behind the failure when no retry is left | Consumed by `recordRetry()`, cleared when a measurement ends |
 
 Measurements nest in one case: `Client::onErrorResponse()` runs the `EVAL` of a script command through
@@ -235,6 +238,9 @@ counted, because it reaches the application through `EVALSHA`, which counts it. 
 | Cluster, anything else | Unknown: no node attributes |
 
 A reply reported with `setRetryCause()` brings its own node and replaces the result.
+
+An error that is retried is attributed with the same rules, from the connection and the command of the
+operation being measured, unless the code that reports it gives the node.
 
 `nodeAttributes()` keeps the attributes of each connection in a `WeakMap` and builds them again only
 when the peer name of the connection changes.
@@ -264,7 +270,7 @@ categories follow redis-py, so that the same queries work for both clients.
 | Error | `internal` | Counted by |
 | --- | --- | --- |
 | The error a command, pipeline or transaction ends with | `false` | `recordOperation()`, once per operation, whatever the command filters |
-| An error raised while a fluent transaction is built, before `execute()` | `false` | `recordReturnedError()` |
+| An error raised while a fluent transaction is built, before `execute()` | `false` | `countErrors()` |
 | A failure that is about to be retried | `true` | `recordRetry()` from `Retry::callWithRetry()` |
 | `MOVED`, `READONLY` and followed `ASK` replies | `true` | `recordInternalError()` from `RedisCluster::onErrorResponse()` |
 | A transaction aborted by the server with attempts left | `true` | `recordRetry()` from `MultiExec::executeTransaction()` |
@@ -332,8 +338,6 @@ most of it the export, and 1.5 to 10 µs per command in a long-running process.
 ## Known limits
 
 - `custom_attributes` cannot be set per client.
-- The retry count of code that runs outside a measured operation, which is a fluent transaction before
-  `execute()`, is not reset between two of them.
 - The state of the measurement is per process. A runtime that interleaves commands of several
   coroutines in one process would mix their retry counts.
 - `redis.client.pubsub.sharded` is never `true` for a received message.

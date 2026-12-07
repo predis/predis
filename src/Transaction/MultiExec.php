@@ -245,13 +245,9 @@ class MultiExec implements ClientContextInterface
         }
 
         // With the fluent interface MULTI and the queued commands are sent before execute().
-        try {
+        return $collector->countErrors($this->client->getConnection(), function () use ($command) {
             return $this->queueCommand($command);
-        } catch (Throwable $exception) {
-            $collector->recordReturnedError($exception, $this->client->getConnection());
-
-            throw $exception;
-        }
+        });
     }
 
     /**
