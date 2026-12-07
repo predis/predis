@@ -111,6 +111,8 @@ class OperationDurationTest extends PredisTestCase
             'db.namespace' => '5',
             'server.address' => 'redis.example',
             'server.port' => 6380,
+            'network.peer.address' => 'redis.example',
+            'network.peer.port' => 6380,
             'redis.client.operation.retry_attempts' => 0,
         ], $attributes);
     }
@@ -421,6 +423,89 @@ class OperationDurationTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testRecordsConfiguredAddressAsPeerUntilPeerNameIsKnown(): void
+    {
+        $this->enableCommandMetrics();
+
+        $connection = $this->getMockBuilder(StreamConnection::class)->disableOriginalConstructor()->getMock();
+        $connection->method('getParameters')->willReturn($this->getParameters(['host' => 'redis.local', 'port' => 6380]));
+        $connection->method('getPeerName')->willReturnOnConsecutiveCalls(null, '10.0.0.5:6379', '10.0.0.5:6379');
+        $connection->method('executeCommand')->willReturn('bar');
+
+        $client = new Client($connection);
+        $client->get('foo');
+        $client->get('foo');
+        $client->get('foo');
+
+        $this->assertSame('redis.local', $this->records[0][1]['network.peer.address']);
+        $this->assertSame(6380, $this->records[0][1]['network.peer.port']);
+        $this->assertSame('10.0.0.5', $this->records[1][1]['network.peer.address']);
+        $this->assertSame(6379, $this->records[1][1]['network.peer.port']);
+        $this->assertSame($this->records[1][1], $this->records[2][1]);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRecordsNodeOfClusterCommandThatGotErrorReply(): void
+    {
+        $this->enableCommandMetrics();
+
+        $node = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $node->method('executeCommand')->willReturn(new Error('WRONGTYPE Operation against a key'));
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->add($node);
+
+        try {
+            (new Client($cluster))->lpush('node:1001', 'x');
+            $this->fail('A server error was expected');
+        } catch (ServerException $exception) {
+            // Recorded with the node that sent the error.
+        }
+
+        $this->assertSame('WRONGTYPE', $this->records[0][1]['db.response.status_code']);
+        $this->assertSame('127.0.0.1', $this->records[0][1]['server.address']);
+        $this->assertSame(6379, $this->records[0][1]['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRecordsNodeOfClusterTransaction(): void
+    {
+        $this->enableCommandMetrics();
+
+        $node = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $node->method('executeCommand')->willReturnCallback(function (CommandInterface $command) {
+            switch ($command->getId()) {
+                case 'MULTI':
+                    return new Status('OK');
+                case 'EXEC':
+                    return [new Status('OK')];
+                default:
+                    return new Status('QUEUED');
+            }
+        });
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->add($node);
+
+        (new Client($cluster))->transaction(function ($transaction) {
+            $transaction->set('node:1001', 'x');
+        });
+
+        $this->assertCount(1, $this->records);
+        $this->assertSame('MULTI', $this->records[0][1]['db.operation.name']);
+        $this->assertSame('127.0.0.1', $this->records[0][1]['server.address']);
+        $this->assertSame(6379, $this->records[0][1]['server.port']);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testRecordsConfiguredAddressAsPeerWithRelay(): void
     {
         $this->enableCommandMetrics();
@@ -454,7 +539,7 @@ class OperationDurationTest extends PredisTestCase
         $this->assertCount(2, $responses);
         $this->assertCount(1, $this->records);
         $this->assertSame('PIPELINE', $this->records[0][1]['db.operation.name']);
-        $this->assertSame(2, $this->records[0][1]['db.operation.batch.size']);
+        $this->assertArrayNotHasKey('db.operation.batch.size', $this->records[0][1]);
         $this->assertSame('127.0.0.1', $this->records[0][1]['server.address']);
     }
 
@@ -488,7 +573,6 @@ class OperationDurationTest extends PredisTestCase
         $this->assertCount(2, $responses);
         $this->assertCount(1, $this->records);
         $this->assertSame('MULTI', $this->records[0][1]['db.operation.name']);
-        $this->assertSame(2, $this->records[0][1]['db.operation.batch.size']);
     }
 
     /**

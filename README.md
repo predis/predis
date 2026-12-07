@@ -735,8 +735,7 @@ of the OpenTelemetry SDK.
 The `command` group reports `db.client.operation.duration`, a histogram of the time spent executing
 each command as seen by the application, retries and cluster redirects included:
 
-- Pipelines and transactions are reported as a single operation named `PIPELINE` or `MULTI`, with the
-  number of commands in `db.operation.batch.size`.
+- Pipelines and transactions are reported as a single operation named `PIPELINE` or `MULTI`.
 - Failed operations carry `error.type` and `redis.client.errors.category` (`network`, `auth`, `server`
   or `other`), plus `db.response.status_code` with the error prefix returned by the server.
 - `redis.client.operation.retry_attempts` is the number of retries performed by Predis. Retries made
