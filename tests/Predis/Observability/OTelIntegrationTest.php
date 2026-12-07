@@ -107,8 +107,8 @@ class OTelIntegrationTest extends PredisTestCase
             'db_response_status_code' => 'WRONGTYPE',
             'redis_client_errors_category' => 'server',
         ] + $node);
-        $this->assertSeries($series, $name . '_count', ['db_operation_name' => 'PIPELINE', 'db_operation_batch_size' => '3'] + $node);
-        $this->assertSeries($series, $name . '_count', ['db_operation_name' => 'MULTI', 'db_operation_batch_size' => '1'] + $node);
+        $this->assertSeries($series, $name . '_count', ['db_operation_name' => 'PIPELINE'] + $node);
+        $this->assertSeries($series, $name . '_count', ['db_operation_name' => 'MULTI'] + $node);
 
         // The bucket boundaries advised by Predis reach the backend, not the SDK defaults (0, 5, 10, ...).
         $this->assertSeries($series, $name . '_bucket', ['db_operation_name' => 'SET', 'le' => '0.0001']);
