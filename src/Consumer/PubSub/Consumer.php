@@ -21,7 +21,6 @@ use Predis\Connection\NodeConnectionInterface;
 use Predis\Consumer\AbstractConsumer;
 use Predis\NotSupportedException;
 use Predis\Observability\ObservabilityInstance;
-use Predis\Observability\OTelConfig;
 
 /**
  * PUB/SUB consumer abstraction.
@@ -128,7 +127,7 @@ class Consumer extends AbstractConsumer
         }
 
         // A subscription can open the connection, which is recorded with the custom attributes of the client.
-        $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
 
         try {
             $this->client->getConnection()->writeRequest($command);
@@ -366,9 +365,7 @@ class Consumer extends AbstractConsumer
     protected function recordReceivedMessage($channel): void
     {
         if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
-            $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
-            $collector->recordPubSubMessage('in', $channel);
-            $collector->setClientAttributes($outer);
+            $collector->recordPubSubMessage('in', $channel, false, $this->getMetricAttributes());
         }
     }
 

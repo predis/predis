@@ -358,6 +358,33 @@ class ClientAttributesTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testConsumerReadsAttributesOfClientOnce(): void
+    {
+        $this->enableMetrics();
+
+        $connection = $this->getMockBuilder(NodeConnectionInterface::class)->getMock();
+        $connection->method('read')->willReturn(['message', 'channel:foo', 'hello']);
+
+        $client = $this->getMockBuilder(Client::class)
+            ->setConstructorArgs([$connection, $this->otelConfig(['tenant' => 'b'])])
+            ->onlyMethods(['getOptions'])
+            ->getMock();
+        $client
+            ->expects($this->once())
+            ->method('getOptions')
+            ->willReturn(new Options($this->otelConfig(['tenant' => 'b'])));
+
+        $consumer = new PubSubConsumer($client);
+        $consumer->current();
+        $consumer->next();
+        $consumer->current();
+
+        $this->assertSame(['b', 'b'], array_column($this->recorded['redis.client.pubsub.messages'], 'tenant'));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testMessageReceivedByPushConsumerCarriesAttributesOfClient(): void
     {
         $this->enableMetrics();

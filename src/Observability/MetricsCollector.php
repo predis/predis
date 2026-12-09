@@ -244,15 +244,24 @@ class MetricsCollector
     /**
      * Counts a Pub/Sub message.
      *
-     * @param string $direction "out" for a published message, "in" for a received one.
-     * @param mixed  $channel
-     * @param bool   $sharded
+     * @param string                    $direction        "out" for a published message, "in" for a received one.
+     * @param mixed                     $channel
+     * @param bool                      $sharded
+     * @param array<string, mixed>|null $clientAttributes Custom attributes of the client that received the
+     *                                                    message, when they are not set already.
      */
-    public function recordPubSubMessage(string $direction, $channel, bool $sharded = false): void
-    {
+    public function recordPubSubMessage(
+        string $direction,
+        $channel,
+        bool $sharded = false,
+        ?array $clientAttributes = null
+    ): void {
         if ($this->pubSubMessages === null) {
             return;
         }
+
+        $outer = $this->clientAttributes;
+        $this->clientAttributes = $clientAttributes ?? $outer;
 
         try {
             $attributes = [
@@ -267,6 +276,8 @@ class MetricsCollector
             $this->pubSubMessages->add(1, $this->buildAttributes($attributes));
         } catch (Throwable $exception) {
             // Telemetry must never break the operation it observes.
+        } finally {
+            $this->clientAttributes = $outer;
         }
     }
 

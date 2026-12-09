@@ -15,7 +15,6 @@ namespace Predis\Consumer\PubSub;
 use Predis\Command\CommandInterface;
 use Predis\NotSupportedException;
 use Predis\Observability\ObservabilityInstance;
-use Predis\Observability\OTelConfig;
 
 /**
  * Relay PUB/SUB consumer.
@@ -109,7 +108,7 @@ class RelayConsumer extends Consumer
             return;
         }
 
-        $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
 
         try {
             $this->client->getConnection()->executeCommand($command);

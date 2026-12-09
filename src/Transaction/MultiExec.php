@@ -65,6 +65,22 @@ class MultiExec implements ClientContextInterface
     protected $connectionStrategy;
 
     /**
+     * @var array<string, mixed>|null
+     */
+    private $metricAttributes;
+
+    /**
+     * Returns the custom metric attributes of the client, read once.
+     *
+     * @return array<string, mixed>
+     */
+    private function getMetricAttributes(): array
+    {
+        return $this->metricAttributes
+            ?? $this->metricAttributes = OTelConfig::clientAttributes($this->client->getOptions());
+    }
+
+    /**
      * @param  ClientInterface       $client  Client instance used by the transaction.
      * @param  array|null            $options Initialization options.
      * @throws NotSupportedException
@@ -246,7 +262,7 @@ class MultiExec implements ClientContextInterface
         }
 
         // With the fluent interface MULTI and the queued commands are sent before execute().
-        $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
 
         try {
             return $collector->countErrors($this->client->getConnection(), function () use ($command) {
@@ -272,7 +288,7 @@ class MultiExec implements ClientContextInterface
             return $callback();
         }
 
-        $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
 
         try {
             return $callback();
@@ -498,7 +514,7 @@ class MultiExec implements ClientContextInterface
         }
 
         // What is recorded while the transaction runs carries the custom attributes of its client.
-        $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
 
         try {
             if (!$collector->tracksOperation('MULTI')) {

@@ -47,12 +47,28 @@ class Pipeline implements ClientContextInterface
     private $running = false;
 
     /**
+     * @var array<string, mixed>|null
+     */
+    private $metricAttributes;
+
+    /**
      * @param ClientInterface $client Client instance used by the context.
      */
     public function __construct(ClientInterface $client)
     {
         $this->client = $client;
         $this->pipeline = new SplQueue();
+    }
+
+    /**
+     * Returns the custom metric attributes of the client, read once.
+     *
+     * @return array<string, mixed>
+     */
+    private function getMetricAttributes(): array
+    {
+        return $this->metricAttributes
+            ?? $this->metricAttributes = OTelConfig::clientAttributes($this->client->getOptions());
     }
 
     /**
@@ -312,7 +328,7 @@ class Pipeline implements ClientContextInterface
             $collector = ObservabilityInstance::getInstance()->getCollector();
             // What is recorded while the pipeline runs carries the custom attributes of its client.
             $outer = $collector
-                ? $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()))
+                ? $collector->setClientAttributes($this->getMetricAttributes())
                 : [];
 
             try {

@@ -231,8 +231,10 @@ therefore all carry the attributes of the client that ran the command.
   inside the callback of a transaction therefore records with its own attributes, and the ones of the
   transaction are back when the command returns.
 - `Client` reads its attributes once in the constructor, because it sets them for every command.
-  Pipelines, transactions and Pub/Sub consumers read them from the options of their client with
-  `OTelConfig::clientAttributes()` when they start working.
+  Pipelines, transactions and consumers read them from the options of their client with
+  `OTelConfig::clientAttributes()` the first time they need them, and keep them.
+- A received message gives the attributes of its client to `recordPubSubMessage()`, which applies them
+  only when the message is counted.
 - With metrics disabled an entry point does nothing more than the `getCollector()` check.
 
 ## Where measurements are taken

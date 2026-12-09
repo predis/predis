@@ -13,6 +13,7 @@
 namespace Predis\Consumer;
 
 use Predis\ClientInterface;
+use Predis\Observability\OTelConfig;
 use ReturnTypeWillChange;
 
 abstract class AbstractConsumer implements ConsumerInterface
@@ -32,9 +33,25 @@ abstract class AbstractConsumer implements ConsumerInterface
      */
     protected $position = 0;
 
+    /**
+     * @var array<string, mixed>|null
+     */
+    private $metricAttributes;
+
     public function __construct(ClientInterface $client)
     {
         $this->client = $client;
+    }
+
+    /**
+     * Returns the custom metric attributes of the client, read once.
+     *
+     * @return array<string, mixed>
+     */
+    protected function getMetricAttributes(): array
+    {
+        return $this->metricAttributes
+            ?? $this->metricAttributes = OTelConfig::clientAttributes($this->client->getOptions());
     }
 
     /**
