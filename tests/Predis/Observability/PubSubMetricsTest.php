@@ -17,6 +17,8 @@ use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use Predis\Client;
 use Predis\Consumer\PubSub\Consumer as PubSubConsumer;
+use Predis\Consumer\Push\Consumer as PushConsumer;
+use Predis\Consumer\Push\PushResponse;
 use Predis\Response\Error;
 use PredisTestCase;
 use RuntimeException;
@@ -138,6 +140,35 @@ class PubSubMetricsTest extends PredisTestCase
         $this->assertSame('in', $this->messages[0]['redis.client.pubsub.message.direction']);
         $this->assertSame('channel:foo', $this->messages[0]['redis.client.pubsub.channel']);
         $this->assertFalse($this->messages[0]['redis.client.pubsub.sharded']);
+        // The channel the message was published to, not the pattern that matched it.
+        $this->assertSame('channel:bar', $this->messages[1]['redis.client.pubsub.channel']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCountsMessagesReceivedByPushConsumer(): void
+    {
+        $this->enablePubSubMetrics();
+
+        $connection = $this->getMockBuilder('Predis\Connection\NodeConnectionInterface')->getMock();
+        $connection->method('read')->willReturnOnConsecutiveCalls(
+            new PushResponse(['subscribe', 'channel:foo', 1]),
+            new PushResponse(['message', 'channel:foo', 'hello']),
+            new PushResponse(['pmessage', 'channel:*', 'channel:bar', 'hello']),
+            new PushResponse(['invalidate', ['key']]),
+            'PONG'
+        );
+
+        $push = new PushConsumer(new Client($connection));
+
+        for ($i = 0; $i < 5; ++$i) {
+            $push->current();
+        }
+
+        $this->assertCount(2, $this->messages);
+        $this->assertSame('in', $this->messages[0]['redis.client.pubsub.message.direction']);
+        $this->assertSame('channel:foo', $this->messages[0]['redis.client.pubsub.channel']);
         // The channel the message was published to, not the pattern that matched it.
         $this->assertSame('channel:bar', $this->messages[1]['redis.client.pubsub.channel']);
     }

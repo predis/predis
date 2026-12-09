@@ -806,7 +806,8 @@ The `pubsub` group reports `redis.client.pubsub.messages`, a counter of the mess
 received over Pub/Sub. It is not enabled by default.
 
 - `redis.client.pubsub.message.direction` is `out` for a message published with `PUBLISH` or `SPUBLISH`,
-  and `in` for a message received by a Pub/Sub consumer (`pubSubLoop()`), with Relay too.
+  and `in` for a message received by a Pub/Sub consumer (`pubSubLoop()`, with Relay too) or by a push
+  notifications consumer (`push()`).
 - `redis.client.pubsub.channel` is the channel the message was published to, also when it was received
   through a pattern subscription. The `hide_pubsub_channel_names` option leaves it out, which is advised
   when channel names are generated and would create a series per channel.

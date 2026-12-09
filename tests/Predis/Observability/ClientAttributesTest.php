@@ -27,6 +27,8 @@ use Predis\Connection\Parameters;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Connection\StreamConnection;
 use Predis\Consumer\PubSub\Consumer as PubSubConsumer;
+use Predis\Consumer\Push\Consumer as PushConsumer;
+use Predis\Consumer\Push\PushResponse;
 use Predis\PredisException;
 use Predis\Response\Error;
 use Predis\Response\ServerException;
@@ -351,6 +353,27 @@ class ClientAttributesTest extends PredisTestCase
         $this->assertSame('a', $published['tenant']);
         $this->assertSame('in', $received['redis.client.pubsub.message.direction']);
         $this->assertSame('b', $received['tenant']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testMessageReceivedByPushConsumerCarriesAttributesOfClient(): void
+    {
+        $this->enableMetrics();
+
+        $connection = $this->getMockBuilder(NodeConnectionInterface::class)->getMock();
+        $connection->method('read')->willReturn(new PushResponse(['message', 'channel:foo', 'hello']));
+
+        (new PushConsumer(new Client($connection, $this->otelConfig(['tenant' => 'b']))))->current();
+        // The attributes of the client do not leak to what is recorded next.
+        $this->clientReturning(1)->publish('channel:foo', 'hello');
+
+        [$received, $published] = $this->recorded['redis.client.pubsub.messages'];
+
+        $this->assertSame('in', $received['redis.client.pubsub.message.direction']);
+        $this->assertSame('b', $received['tenant']);
+        $this->assertArrayNotHasKey('tenant', $published);
     }
 
     /**

@@ -15,6 +15,8 @@ namespace Predis\Consumer\Push;
 use Predis\ClientInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Consumer\AbstractConsumer;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 
 class Consumer extends AbstractConsumer
 {
@@ -50,6 +52,24 @@ class Consumer extends AbstractConsumer
         $connection = $this->client->getConnection();
         $response = $connection->read();
 
-        return ($response instanceof PushResponse) ? $response : null;
+        if (!$response instanceof PushResponse) {
+            return null;
+        }
+
+        if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+            // The message carries the custom attributes of the client.
+            $outer = $collector->setClientAttributes(OTelConfig::clientAttributes($this->client->getOptions()));
+
+            // The channel the message was published to follows the pattern in a "pmessage".
+            if ($response[0] === 'message' && isset($response[1])) {
+                $collector->recordPubSubMessage('in', $response[1]);
+            } elseif ($response[0] === 'pmessage' && isset($response[2])) {
+                $collector->recordPubSubMessage('in', $response[2]);
+            }
+
+            $collector->setClientAttributes($outer);
+        }
+
+        return $response;
     }
 }
