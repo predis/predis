@@ -527,13 +527,14 @@ class MetricsCollector
         $error,
         bool $countError = true
     ): void {
-        $duration = (hrtime(true) - $start) / 1e9;
         $tracksDuration = $this->tracksDuration($operation);
 
         // The common case with the default groups: a success, and no duration to record.
         if ($error === null && !$tracksDuration) {
             return;
         }
+
+        $duration = (hrtime(true) - $start) / 1e9;
 
         try {
             $node = $this->resolveNode($connection, $command, $error);
