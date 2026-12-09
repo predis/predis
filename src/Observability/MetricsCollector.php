@@ -291,8 +291,9 @@ class MetricsCollector
                     // integer key, while a field of the entry can be named "0".
                     $id = is_int($entryKey) ? ($entry[0] ?? null) : $entryKey;
 
-                    if (is_string($id) && preg_match('/^(\d+)-\d+$/', $id, $matches)) {
-                        $this->streamLag->record(max(0, $now - $matches[1] / 1000), $attributes);
+                    // An ID is "<milliseconds>-<sequence>": the cast keeps the leading number.
+                    if (is_string($id) && ($milliseconds = (int) $id) > 0) {
+                        $this->streamLag->record(max(0, $now - $milliseconds / 1000), $attributes);
                     }
                 }
             }
