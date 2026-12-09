@@ -176,6 +176,7 @@ attributes of the measurement and the two shared ones.
 | `RedisCluster::onErrorResponse()` | `recordInternalError()` | `MOVED`, `READONLY` and followed `ASK` replies |
 | `RedisCluster::onAskResponse()` | `setServingNode()` | The node that served a command after an `ASK` redirect |
 | `Consumer\PubSub\Consumer::getValue()`, `Consumer\PubSub\RelayConsumer` | `recordPubSubMessage('in')` | Received messages |
+| `Consumer\Push\Consumer::getValue()` | `recordPubSubMessage('in')` | `message` and `pmessage` push notifications |
 
 Every caller of `measureOperation()` first asks `tracksOperation()` and runs the operation directly
 when it answers `false`.
@@ -304,9 +305,10 @@ responses.
 | `SPUBLISH` | The same, with `redis.client.pubsub.sharded` set |
 | `XREAD`, `XREADGROUP` | The lag of every entry returned |
 
-- Received messages are counted by the Pub/Sub consumers, for `message` and `pmessage` kinds.
+- Received messages are counted by the Pub/Sub consumers and by the push notifications consumer, for
+  `message` and `pmessage` kinds.
 - The lag of an entry is the current time minus the milliseconds in its ID, never less than zero. An
-  ID that is not of the form `<ms>-<seq>` is skipped.
+  ID that does not start with a positive number is skipped.
 - The response is read in the shapes Predis returns: streams as `[name, entries]` pairs or as a
   `name => entries` map, entries as `[id, fields]` pairs or, with Relay, as an `id => fields` map. An
   integer key means a pair, any other key is the ID.

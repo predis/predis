@@ -153,6 +153,24 @@ class StreamMetricsTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testIgnoresEntryWithoutTimeInItsId(): void
+    {
+        $this->enableStreamMetrics();
+
+        $response = [['stream:foo', [
+            ['not-an-id', ['field', 'value']],
+            [$this->entryId(1), ['field', 'value']],
+        ]]];
+
+        $this->clientReturning($response)->xread(null, null, ['stream:foo'], '0');
+
+        $this->assertCount(1, $this->lags);
+        $this->assertLessThan(60, $this->lags[0][0]);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testNeverRecordsNegativeLag(): void
     {
         $this->enableStreamMetrics();
