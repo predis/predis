@@ -1,6 +1,9 @@
 ## Changelog
 ## Unreleased
 
+### Fixed
+- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command and shifting all later replies (#1791)
+
 ### Maintenance
 - Added testing with Redis 8.12 GA
 
