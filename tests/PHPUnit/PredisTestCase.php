@@ -264,6 +264,8 @@ abstract class PredisTestCase extends PHPUnit\Framework\TestCase
      */
     public function createClient(?array $parameters = null, ?array $options = null, ?bool $flushdb = true): Client
     {
+        $this->skipWhenRelayIsUnavailable();
+
         $parameters = array_merge(
             $this->getDefaultParametersArray(),
             $parameters ?: []
@@ -337,6 +339,17 @@ abstract class PredisTestCase extends PHPUnit\Framework\TestCase
     }
 
     /**
+     * Marks the current test as skipped when the suite runs using Relay but the
+     * extension is not loaded, e.g. on PHP versions without a Relay build.
+     */
+    protected function skipWhenRelayIsUnavailable(): void
+    {
+        if (getenv('USE_RELAY') && !extension_loaded('relay')) {
+            $this->markTestSkipped('Test requires the "relay" extension.');
+        }
+    }
+
+    /**
      * Creates a client for version checking without SSL configuration.
      * This is used to check Redis version before attempting SSL connection.
      *
@@ -344,6 +357,8 @@ abstract class PredisTestCase extends PHPUnit\Framework\TestCase
      */
     protected function createClientForVersionCheck(): Client
     {
+        $this->skipWhenRelayIsUnavailable();
+
         // For SSL tests, temporarily override to use non-SSL configuration
         $isSSL = $this->isSSLTest();
         $isCluster = $this->isClusterTest();
