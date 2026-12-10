@@ -28,6 +28,7 @@ use Predis\Connection\Replication\MasterSlaveReplication;
 use Predis\Connection\Replication\SentinelReplication;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Connection\StreamConnection;
+use Predis\Consumer\Push\PushResponseInterface;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
 use PredisTestCase;
@@ -604,6 +605,51 @@ class ClientTest extends PredisTestCase
 
         $this->assertEquals('PONG', $client->executeCommand($ping));
         $this->assertSame([], $client->executeCommand($get));
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testPushFrameBeforeReplyIsNotTakenAsTheReplyResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+        $other = $this->createClient(['protocol' => 3], null, false);
+
+        $client->set('key:1', 'one');
+        $client->set('key:2', 'two');
+        $client->executeRaw(['CLIENT', 'TRACKING', 'ON']);
+        $client->get('key:1');
+
+        // Redis sends an invalidate push for key:1 on the connection of $client.
+        $other->set('key:1', 'changed');
+
+        $this->assertSame('two', $client->get('key:2'));
+        $this->assertSame('changed', $client->get('key:1'));
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testSubscribeIsNotAnsweredWithAQueuedMessageResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+        $other = $this->createClient(['protocol' => 3], null, false);
+
+        $client->subscribe('channel:a');
+
+        // A message push for channel:a is now waiting on the connection of $client.
+        $other->publish('channel:a', 'hello');
+        usleep(100000);
+
+        $response = $client->subscribe('channel:b');
+
+        $this->assertInstanceOf(PushResponseInterface::class, $response);
+        $this->assertSame('subscribe', $response->getDataType());
+        $this->assertSame(['channel:b', 2], $response->getPayload());
     }
 
     /**

@@ -4,6 +4,9 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+### Fixed
+- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command and shifting all later replies (#1791)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
