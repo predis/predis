@@ -16,6 +16,7 @@ use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Consumer\Push\PushResponseInterface;
 use Predis\Protocol\Parser\ParserStrategyResolver;
 use Predis\Protocol\Parser\Strategy\ParserStrategyInterface;
 use Predis\Protocol\ProtocolException;
@@ -197,7 +198,36 @@ abstract class AbstractConnection implements NodeConnectionInterface
      */
     public function readResponse(CommandInterface $command)
     {
-        return $this->read();
+        $response = $this->read();
+
+        // With RESP3 the server can send a push frame, e.g. a client-side caching
+        // invalidation or a Pub/Sub message, right before the reply. It is not the
+        // reply, so skip it unless it is the push frame that answers the command.
+        while ($response instanceof PushResponseInterface && !$this->isReplyPush($command, $response)) {
+            $response = $this->read();
+        }
+
+        return $response;
+    }
+
+    /**
+     * Checks if the push frame is the RESP3 reply to the command.
+     *
+     * @param  CommandInterface      $command
+     * @param  PushResponseInterface $push
+     * @return bool
+     */
+    private function isReplyPush(CommandInterface $command, PushResponseInterface $push): bool
+    {
+        $id = $command->getId();
+
+        if ($id === 'PING') {
+            return $push->getDataType() === 'pong';
+        }
+
+        return in_array($id, [
+            'SUBSCRIBE', 'UNSUBSCRIBE', 'PSUBSCRIBE', 'PUNSUBSCRIBE', 'SSUBSCRIBE', 'SUNSUBSCRIBE',
+        ], true) && $push->getDataType() === strtolower($id);
     }
 
     /**
