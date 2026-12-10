@@ -458,6 +458,24 @@ class ErrorCounterTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testDoesNotCountRetriesMadeOutsideOfOperation(): void
+    {
+        $this->enableErrorMetrics();
+
+        $connection = $this->getMockConnection();
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        // A Pub/Sub subscription written again after a failover runs outside of any operation.
+        $collector->recordRetry(new ConnectionException($connection, 'boom'));
+        $collector->recordRetry(new ConnectionException($connection, 'boom'));
+
+        $this->assertSame([true, true], array_column($this->errors, 'redis.client.errors.internal'));
+        $this->assertSame([0, 0], array_column($this->errors, 'redis.client.operation.retry_attempts'));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testDoesNotResolveNodeOfSuccessfulOperationWhenDurationIsNotTracked(): void
     {
         $this->enableErrorMetrics();

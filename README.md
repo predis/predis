@@ -762,7 +762,8 @@ The `resiliency` group reports `redis.client.errors`, a counter of the errors me
   and `READONLY` responses followed by cluster connections.
 - `error.type`, `redis.client.errors.category`, `db.response.status_code`, the node attributes and
   `redis.client.operation.retry_attempts` have the same meaning as for the `command` group. For a retried
-  failure the latter is the number of retries already made when it happened.
+  failure the latter is the number of retries already made when it happened, and stays `0` for retries
+  made outside of a command, pipeline or transaction, such as a Pub/Sub subscription sent again.
 - Error responses inside the result of a pipeline are not counted, nor are those inside the result of a
   transaction when the `exceptions` option is disabled. Failures retried by Relay or by replication
   connections without a `retry` configuration are not counted either.
