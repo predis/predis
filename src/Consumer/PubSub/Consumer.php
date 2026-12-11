@@ -15,12 +15,14 @@ namespace Predis\Consumer\PubSub;
 use Predis\ClientException;
 use Predis\ClientInterface;
 use Predis\Command\Command;
+use Predis\Connection\AggregateConnectionInterface;
 use Predis\Connection\Cluster\ClusterInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Consumer\AbstractConsumer;
 use Predis\NotSupportedException;
 use Predis\Observability\ObservabilityInstance;
+use Throwable;
 
 /**
  * PUB/SUB consumer abstraction.
@@ -66,10 +68,18 @@ class Consumer extends AbstractConsumer
         $this->checkCapabilities($client);
 
         $this->client = $client;
+        $this->collectPushFrames();
 
-        $this->genericSubscribeInit('subscribe');
-        $this->genericSubscribeInit('ssubscribe');
-        $this->genericSubscribeInit('psubscribe');
+        try {
+            $this->genericSubscribeInit('subscribe');
+            $this->genericSubscribeInit('ssubscribe');
+            $this->genericSubscribeInit('psubscribe');
+        } catch (Throwable $exception) {
+            // The destructor does not run when the constructor throws.
+            $this->stopCollectingPushFrames();
+
+            throw $exception;
+        }
     }
 
     /**
@@ -119,21 +129,25 @@ class Consumer extends AbstractConsumer
     protected function writeRequest($method, $arguments)
     {
         $command = $this->client->createCommand($method, Command::normalizeArguments($arguments));
+        $connection = $this->client->getConnection();
         $collector = ObservabilityInstance::getInstance()->getCollector();
 
         if ($collector === null) {
-            $this->client->getConnection()->writeRequest($command);
+            $connection->writeRequest($command);
+        } else {
+            // A subscription can open the connection, which is recorded with the custom attributes of the client.
+            $outer = $collector->setClientAttributes($this->getMetricAttributes());
 
-            return;
+            try {
+                $connection->writeRequest($command);
+            } finally {
+                $collector->setClientAttributes($outer);
+            }
         }
 
-        // A subscription can open the connection, which is recorded with the custom attributes of the client.
-        $outer = $collector->setClientAttributes($this->getMetricAttributes());
-
-        try {
-            $this->client->getConnection()->writeRequest($command);
-        } finally {
-            $collector->setClientAttributes($outer);
+        // With cluster, collect from the node the request went to.
+        if ($connection instanceof AggregateConnectionInterface) {
+            $this->collectPushFrames($connection->getConnectionByCommand($command));
         }
     }
 
@@ -143,6 +157,7 @@ class Consumer extends AbstractConsumer
     public function __destruct()
     {
         $this->stop(true);
+        parent::__destruct();
     }
 
     /**
@@ -291,6 +306,9 @@ class Consumer extends AbstractConsumer
     protected function invalidate()
     {
         $this->statusFlags = 0;    // 0b0000;
+
+        // Not in stop(): its UNSUBSCRIBE confirmations are still to be read.
+        $this->stopCollectingPushFrames();
     }
 
     /**
@@ -306,9 +324,7 @@ class Consumer extends AbstractConsumer
      */
     protected function getValue()
     {
-        /** @var NodeConnectionInterface $connection */
-        $connection = $this->client->getConnection();
-        $response = $connection->read();
+        $response = $this->readFrame();
 
         switch ($response[0]) {
             case self::SUBSCRIBE:
