@@ -13,8 +13,8 @@
 namespace Predis\Consumer\Push;
 
 use Predis\ClientInterface;
-use Predis\Connection\NodeConnectionInterface;
 use Predis\Consumer\AbstractConsumer;
+use Throwable;
 
 class Consumer extends AbstractConsumer
 {
@@ -25,9 +25,17 @@ class Consumer extends AbstractConsumer
     public function __construct(ClientInterface $client, ?callable $preLoopCallback = null)
     {
         parent::__construct($client);
+        $this->collectPushFrames();
 
         if (null !== $preLoopCallback) {
-            $preLoopCallback($this->client);
+            try {
+                $preLoopCallback($this->client);
+            } catch (Throwable $exception) {
+                // The destructor does not run when the constructor throws.
+                $this->stopCollectingPushFrames();
+
+                throw $exception;
+            }
         }
     }
 
@@ -46,9 +54,7 @@ class Consumer extends AbstractConsumer
      */
     protected function getValue(): ?PushResponseInterface
     {
-        /** @var NodeConnectionInterface $connection */
-        $connection = $this->client->getConnection();
-        $response = $connection->read();
+        $response = $this->readFrame();
 
         return ($response instanceof PushResponse) ? $response : null;
     }

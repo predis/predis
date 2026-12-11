@@ -4,7 +4,7 @@
 ### Fixed
 - Fixed RESP3 big number replies failing with "Call to undefined function bccomp()" when the `bcmath` extension is not installed
 - Fixed RESP3 big number replies below `PHP_INT_MIN` being returned as `PHP_INT_MIN` instead of a float
-- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command and shifting all later replies (#1791)
+- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command and shifting all later replies; a running Pub/Sub or push consumer now receives the frames that other commands read before their reply (#1791)
 
 ### Maintenance
 - Added testing with Redis 8.12 GA

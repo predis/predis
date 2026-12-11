@@ -60,6 +60,13 @@ abstract class AbstractConnection implements NodeConnectionInterface
     protected $sessionCommands = [];
 
     /**
+     * Receives the RESP3 push frames that readResponse() skips.
+     *
+     * @var callable|null
+     */
+    private $pushCallback;
+
+    /**
      * @param ParametersInterface $parameters Initialization parameters for the connection.
      */
     public function __construct(ParametersInterface $parameters)
@@ -202,12 +209,41 @@ abstract class AbstractConnection implements NodeConnectionInterface
 
         // With RESP3 the server can send a push frame, e.g. a client-side caching
         // invalidation or a Pub/Sub message, right before the reply. It is not the
-        // reply, so skip it unless it is the push frame that answers the command.
+        // reply, so skip it unless it is the push frame that answers the command,
+        // and hand it to the push callback, if any, so that it is not lost.
         while ($response instanceof PushResponseInterface && !$this->isReplyPush($command, $response)) {
+            if ($this->pushCallback !== null) {
+                ($this->pushCallback)($response);
+            }
+
             $response = $this->read();
         }
 
         return $response;
+    }
+
+    /**
+     * Sets a callback that receives the RESP3 push frames that readResponse()
+     * skips because they are not the reply to the command, e.g. Pub/Sub
+     * messages or client-side caching invalidations. Without a callback, they
+     * are dropped.
+     *
+     * @param  callable|null $callback Callback receiving a PushResponseInterface, or null to remove it.
+     * @return void
+     */
+    public function setPushCallback(?callable $callback): void
+    {
+        $this->pushCallback = $callback;
+    }
+
+    /**
+     * Returns the callback that receives the push frames readResponse() skips.
+     *
+     * @return callable|null
+     */
+    public function getPushCallback(): ?callable
+    {
+        return $this->pushCallback;
     }
 
     /**
