@@ -307,6 +307,7 @@ class ClusterConnectionStrategy implements StrategyInterface
     private function abortTransaction(CommandInterface $cleanup, $response): bool
     {
         $slot = $this->slot;
+        $node = $this->nodeConnection;
         $this->abort($cleanup, $response);
 
         if (!$response instanceof ErrorInterface) {
@@ -316,17 +317,25 @@ class ClusterConnectionStrategy implements StrategyInterface
         switch ($response->getErrorType()) {
             case 'MOVED':
                 $details = explode(' ', $response->getMessage(), 3);
-
-                return null !== $slot && isset($details[1]) && (string) $slot === $details[1];
+                $retryable = null !== $slot && isset($details[1]) && (string) $slot === $details[1];
+                break;
 
             case 'TRYAGAIN':
             case 'CLUSTERDOWN':
             case 'READONLY':
-                return true;
+                $retryable = true;
+                break;
 
             default:
-                return false;
+                $retryable = false;
         }
+
+        // The retry is recorded by the transaction, which only sees that the attempt was aborted.
+        if ($retryable && $collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->setRetryCause($response, $node);
+        }
+
+        return $retryable;
     }
 
     /**
