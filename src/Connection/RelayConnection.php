@@ -423,7 +423,11 @@ class RelayConnection extends AbstractConnection
             if ($response instanceof ErrorResponseInterface && ($command->getId() === 'CLIENT')) {
                 // Do nothing on CLIENT SETINFO command failure
             } elseif ($response instanceof ErrorResponseInterface) {
-                $this->onConnectionError("`{$command->getId()}` failed: {$response->getMessage()}", 0);
+                $this->onConnectionError(
+                    "`{$command->getId()}` failed: {$response->getMessage()}",
+                    0,
+                    new ServerException($response->getMessage())
+                );
             }
         }
 

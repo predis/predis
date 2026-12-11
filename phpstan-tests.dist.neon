@@ -9,9 +9,9 @@ parameters:
     - message: "#^Static method Predis\\\\Command\\\\RawCommand\\:\\:create\\(\\) invoked with 0 parameters, at least 1 required\\.$#"
       count: 1
       path: tests/Predis/Command/RawCommandTest.php
-    # Optional dependency (open-telemetry/api) that cannot be installed on PHP < 8.1: only its
-    # missing classes are ignored, and nothing is reported when it is installed
-    - message: "#(unknown class|invalid type|invalid return type|^Class|^Instantiated class) OpenTelemetry\\\\API\\\\#"
+    # Optional dependencies (open-telemetry/api, sdk, exporter-otlp) that cannot be installed on PHP < 8.1:
+    # only their missing classes are ignored, and nothing is reported when they are installed
+    - message: "#(unknown class|invalid type|invalid return type|^Class|^Instantiated class) OpenTelemetry\\\\#"
       path: tests/Predis/Observability/*
       reportUnmatched: false
     # Mockery

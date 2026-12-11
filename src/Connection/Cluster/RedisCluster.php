@@ -31,6 +31,7 @@ use Predis\Connection\ParametersInterface;
 use Predis\Connection\RelayFactory;
 use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\NotSupportedException;
+use Predis\Observability\ObservabilityInstance;
 use Predis\Response\Error as ErrorResponse;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ServerException;
@@ -617,8 +618,14 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         }
 
         $connection->executeCommand(RawCommand::create('ASKING'));
+        $response = $connection->executeCommand($command);
 
-        return $connection->executeCommand($command);
+        // The slots map still points to the node that sent the redirect.
+        if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->setServingNode($connection);
+        }
+
+        return $response;
     }
 
     /**
