@@ -487,6 +487,73 @@ class ConsumerTest extends PredisTestCase
     /**
      * @group connected
      * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testMessageReadByAnotherCommandIsQueuedForTheConsumerResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+        $other = $this->createClient(['protocol' => 3], null, false);
+
+        $client->set('key', 'value');
+        $pubsub = new PubSubConsumer($client);
+        $pubsub->subscribe('channel:a');
+        $this->assertSame('subscribe', $pubsub->current()->kind);
+
+        // The message arrives before the reply to GET.
+        $other->publish('channel:a', 'hello');
+        usleep(100000);
+        $this->assertSame('value', $client->get('key'));
+
+        $message = $pubsub->current();
+        $this->assertSame('message', $message->kind);
+        $this->assertSame('channel:a', $message->channel);
+        $this->assertSame('hello', $message->payload);
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testUnsubscribeConfirmationReadByAnotherCommandAfterStopIsQueuedResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+
+        $pubsub = new PubSubConsumer($client);
+        $pubsub->subscribe('channel:a');
+        $this->assertSame('subscribe', $pubsub->current()->kind);
+
+        // The confirmation of the UNSUBSCRIBE sent by stop() arrives before the reply to ECHO.
+        $pubsub->stop();
+        usleep(100000);
+        $this->assertSame('hello', $client->echo('hello'));
+
+        $this->assertSame('unsubscribe', $pubsub->current()->kind);
+        $this->assertFalse($pubsub->valid());
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testPushCallbackDoesNotKeepTheConsumerAliveResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+
+        $pubsub = new PubSubConsumer($client);
+        $pubsub->subscribe('channel:a');
+        $pubsub->current();
+
+        // The destructor stops the consumer by dropping the connection.
+        unset($pubsub);
+
+        $this->assertFalse($client->isConnected());
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 8.7.2
      */
     public function testPubSubSupportsSubkeyNotificationSubscription(): void
