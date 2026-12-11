@@ -117,11 +117,23 @@ class Consumer extends AbstractConsumer
      */
     protected function writeRequest($method, $arguments)
     {
-        $this->client->getConnection()->writeRequest(
-            $this->client->createCommand($method,
-                Command::normalizeArguments($arguments)
-            )
-        );
+        $command = $this->client->createCommand($method, Command::normalizeArguments($arguments));
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            $this->client->getConnection()->writeRequest($command);
+
+            return;
+        }
+
+        // A subscription can open the connection, which is recorded with the custom attributes of the client.
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            $this->client->getConnection()->writeRequest($command);
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
     }
 
     /**
@@ -313,7 +325,7 @@ class Consumer extends AbstractConsumer
 
             case self::MESSAGE:
                 if ($response[0] === self::MESSAGE) {
-                    self::recordReceivedMessage($response[1]);
+                    $this->recordReceivedMessage($response[1]);
                 }
 
                 return (object) [
@@ -323,7 +335,7 @@ class Consumer extends AbstractConsumer
                 ];
 
             case self::PMESSAGE:
-                self::recordReceivedMessage($response[2]);
+                $this->recordReceivedMessage($response[2]);
 
                 return (object) [
                     'kind' => $response[0],
@@ -346,14 +358,14 @@ class Consumer extends AbstractConsumer
     }
 
     /**
-     * Reports a received message to the metrics collector.
+     * Reports a received message to the metrics collector, with the custom attributes of the client.
      *
      * @param mixed $channel Channel the message was published to.
      */
-    protected static function recordReceivedMessage($channel): void
+    protected function recordReceivedMessage($channel): void
     {
         if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
-            $collector->recordPubSubMessage('in', $channel);
+            $collector->recordPubSubMessage('in', $channel, false, $this->getMetricAttributes());
         }
     }
 

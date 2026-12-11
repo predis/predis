@@ -13,9 +13,13 @@
 namespace Predis\Observability;
 
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
+use Predis\Configuration\OptionsInterface;
 
 /**
  * Configuration of the OpenTelemetry signals emitted by the client.
+ *
+ * It is given to ObservabilityInstance::init() for every client of the process. It can also be
+ * given to a client as its "otel_config" option, which only uses its custom attributes.
  */
 class OTelConfig
 {
@@ -37,6 +41,19 @@ class OTelConfig
     {
         $this->metrics = $metrics ?? new MetricsConfig();
         $this->meterProvider = $meterProvider;
+    }
+
+    /**
+     * Returns the custom attributes a client was given with its "otel_config" option.
+     *
+     * @param  OptionsInterface     $options Options of the client.
+     * @return array<string, mixed>
+     */
+    public static function clientAttributes(OptionsInterface $options): array
+    {
+        $config = $options->otel_config;
+
+        return $config instanceof self ? $config->getMetrics()->getCustomAttributes() : [];
     }
 
     /**

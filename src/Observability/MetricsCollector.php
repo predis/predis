@@ -135,6 +135,13 @@ class MetricsCollector
     protected $retryCause;
 
     /**
+     * Custom attributes of the client that is working, added after the ones of the configuration.
+     *
+     * @var array<string, mixed>
+     */
+    protected $clientAttributes = [];
+
+    /**
      * Attributes of each connection with the peer name they were built for.
      *
      * @var WeakMap<NodeConnectionInterface, array{string|null, array<string, mixed>}>
@@ -237,15 +244,24 @@ class MetricsCollector
     /**
      * Counts a Pub/Sub message.
      *
-     * @param string $direction "out" for a published message, "in" for a received one.
-     * @param mixed  $channel
-     * @param bool   $sharded
+     * @param string                    $direction        "out" for a published message, "in" for a received one.
+     * @param mixed                     $channel
+     * @param bool                      $sharded
+     * @param array<string, mixed>|null $clientAttributes Custom attributes of the client that received the
+     *                                                    message, when they are not set already.
      */
-    public function recordPubSubMessage(string $direction, $channel, bool $sharded = false): void
-    {
+    public function recordPubSubMessage(
+        string $direction,
+        $channel,
+        bool $sharded = false,
+        ?array $clientAttributes = null
+    ): void {
         if ($this->pubSubMessages === null) {
             return;
         }
+
+        $outer = $this->clientAttributes;
+        $this->clientAttributes = $clientAttributes ?? $outer;
 
         try {
             $attributes = [
@@ -260,6 +276,8 @@ class MetricsCollector
             $this->pubSubMessages->add(1, $this->buildAttributes($attributes));
         } catch (Throwable $exception) {
             // Telemetry must never break the operation it observes.
+        } finally {
+            $this->clientAttributes = $outer;
         }
     }
 
@@ -756,14 +774,33 @@ class MetricsCollector
     }
 
     /**
+     * Sets the custom attributes of the client that starts working. They are added to every
+     * measurement until the caller puts back the returned ones, once the client is done.
+     *
+     * Code that records without knowing its client, such as retries and new connections,
+     * gets the attributes of the client it works for this way.
+     *
+     * @param  array<string, mixed> $attributes
+     * @return array<string, mixed> Attributes that were set until now.
+     */
+    public function setClientAttributes(array $attributes): array
+    {
+        $previous = $this->clientAttributes;
+        $this->clientAttributes = $attributes;
+
+        return $previous;
+    }
+
+    /**
      * Completes metric specific attributes with the ones shared by every metric.
-     * Custom attributes are applied last, so they win over built-in ones.
+     * Custom attributes are applied last, the ones of the client after the ones of the
+     * configuration, so they win over built-in ones.
      *
      * @param  array<string, mixed> $attributes
      * @return array<string, mixed>
      */
     public function buildAttributes(array $attributes = []): array
     {
-        return $this->customAttributes + $attributes + $this->sharedAttributes;
+        return $this->clientAttributes + $this->customAttributes + $attributes + $this->sharedAttributes;
     }
 }
