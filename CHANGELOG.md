@@ -5,6 +5,7 @@
 - Fixed RESP3 big number replies failing with "Call to undefined function bccomp()" when the `bcmath` extension is not installed
 - Fixed RESP3 big number replies below `PHP_INT_MIN` being returned as `PHP_INT_MIN` instead of a float
 - Added the missing `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface`
+- Fixed a fatal error when loading `Stream` with `psr/http-message` 1.0 by requiring 1.1 or later
 
 ### Maintenance
 - Added testing with Redis 8.12 GA
