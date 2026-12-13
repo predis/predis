@@ -1,4 +1,8 @@
 ## Changelog
+## Unreleased
+
+### Maintenance
+- Added native types to private methods in the connection and cluster layer
 
 ## v3.8.1 (2026-12-13)
 ### Added

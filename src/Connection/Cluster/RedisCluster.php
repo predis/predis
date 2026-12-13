@@ -636,7 +636,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
      * @return mixed
      * @throws Throwable
      */
-    private function retryCommandOnFailure(CommandInterface $command, $method)
+    private function retryCommandOnFailure(CommandInterface $command, string $method)
     {
         if ($this->connectionParameters->isDisabledRetry() || $this->connections instanceof RelayFactory) {
             // Override default parameters, for backward-compatibility
@@ -845,10 +845,9 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     /**
      * Handle exceptions.
      *
-     * @param  Throwable $exception
-     * @return void
+     * @param Throwable $exception
      */
-    private function onFailCallback(Throwable $exception)
+    private function onFailCallback(Throwable $exception): void
     {
         if ($exception instanceof ConnectionException) {
             $connection = $exception->getConnection();

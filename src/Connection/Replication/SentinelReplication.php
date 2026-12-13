@@ -374,7 +374,7 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
      * @param NodeConnectionInterface $sentinel Connection to a sentinel server.
      * @param ErrorResponseInterface  $error    Error response.
      */
-    private function handleSentinelErrorResponse(NodeConnectionInterface $sentinel, ErrorResponseInterface $error)
+    private function handleSentinelErrorResponse(NodeConnectionInterface $sentinel, ErrorResponseInterface $error): void
     {
         if ($error->getErrorType() === 'IDONTKNOW') {
             throw new ConnectionException($sentinel, $error->getMessage());
@@ -735,7 +735,7 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
      *
      * @return mixed
      */
-    private function retryCommandOnFailure(CommandInterface $command, $method)
+    private function retryCommandOnFailure(CommandInterface $command, string $method)
     {
         $parameters = $this->getParameters();
 
