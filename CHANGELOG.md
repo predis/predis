@@ -1,14 +1,15 @@
 ## Changelog
-## Unreleased
+
+## v3.8.1 (2026-12-13)
 ### Added
-- Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface`
+- Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
 
 ### Changed
-- Require `psr/http-message` 1.1 or later
-- Don't require `bcmath` extension for RESP3 big number replies
+- Require `psr/http-message` 1.1 or later (#1795)
+- Don't require `bcmath` extension for RESP3 big number replies (#1790)
 
 ### Fixed
-- Fixed RESP3 big number replies below `PHP_INT_MIN`
+- Fixed RESP3 big number replies below `PHP_INT_MIN` (#1790)
 
 ### Security
 - Fixed quadratic-time parsing of RESP3 sets (GHSA-wv76-v8xg-gx83)
