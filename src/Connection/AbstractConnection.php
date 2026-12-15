@@ -257,10 +257,6 @@ abstract class AbstractConnection implements NodeConnectionInterface
     {
         $id = $command->getId();
 
-        if ($id === 'PING') {
-            return $push->getDataType() === 'pong';
-        }
-
         return in_array($id, [
             'SUBSCRIBE', 'UNSUBSCRIBE', 'PSUBSCRIBE', 'PUNSUBSCRIBE', 'SSUBSCRIBE', 'SUNSUBSCRIBE',
         ], true) && $push->getDataType() === strtolower($id);
