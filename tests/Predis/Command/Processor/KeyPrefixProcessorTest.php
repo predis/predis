@@ -941,6 +941,11 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 ['STREAM', 'key'],
                 ['STREAM', 'prefix:key'],
             ],
+            /* ---------------- Redis 6.0 ---------------- */
+            ['BITFIELD_RO',
+                ['key'],
+                ['prefix:key'],
+            ],
             /* ---------------- Redis 6.2 ---------------- */
             ['GETDEL',
                 ['key'],
@@ -1004,10 +1009,6 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 ['prefix:key1', 'prefix:key2'],
             ],
             ['PEXPIRETIME',
-                ['key'],
-                ['prefix:key'],
-            ],
-            ['BITFIELD_RO',
                 ['key'],
                 ['prefix:key'],
             ],
