@@ -390,6 +390,12 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
                 $connection->getParameters()->toArray(),
                 array_flip(['host', 'port', 'path', 'alias', 'slots', 'retry'])
             );
+
+            // Other nodes are reached on the host and port of the slot map,
+            // so they cannot share the UNIX domain socket of a known node.
+            if (($parameters['scheme'] ?? null) === 'unix') {
+                unset($parameters['scheme']);
+            }
         }
 
         return $this->connections->create([

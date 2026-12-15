@@ -1487,6 +1487,51 @@ class RedisClusterTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testMovedResponseWithConnectionNotInPoolDoesNotReuseUnixSchemeOfKnownNodes(): void
+    {
+        $movedResponse = new Response\Error('MOVED 1970 127.0.0.1:6380');
+
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('unix:///tmp/redis.sock?password=secret&alias=seed');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn($movedResponse);
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn('foobar');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6380',
+                'database' => null,
+                'password' => 'secret',
+                'protocol' => 2,
+            ])
+            ->willReturn($connection2);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testMovedResponseWithConnectionNotInPoolReusesParametersOfKnownNodes(): void
     {
         $movedResponse = new Response\Error('MOVED 1970 127.0.0.1:6380');
