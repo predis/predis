@@ -49,11 +49,46 @@ class MIGRATE extends RedisCommand
         parent::setArguments($arguments);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * Prefixes the key argument of the single-key form, or every key following
+     * the KEYS option of the multi-key form (where the key argument must be an
+     * empty string and is left untouched).
+     */
     public function prefixKeys($prefix)
     {
-        if ($arguments = $this->getArguments()) {
-            $arguments[2] = "$prefix{$arguments[2]}";
-            $this->setRawArguments($arguments);
+        $arguments = $this->getArguments();
+        $argumentsCount = count($arguments);
+
+        if ($argumentsCount < 3) {
+            return;
         }
+
+        $firstKeyOffset = null;
+
+        // Options start after: host, port, key, destination-db, timeout.
+        for ($i = 5; $i < $argumentsCount; ++$i) {
+            $option = strtoupper((string) $arguments[$i]);
+
+            if ($option === 'AUTH') {
+                ++$i; // skip password
+            } elseif ($option === 'AUTH2') {
+                $i += 2; // skip username and password
+            } elseif ($option === 'KEYS') {
+                $firstKeyOffset = $i + 1;
+                break;
+            }
+        }
+
+        if ($firstKeyOffset === null) {
+            $arguments[2] = $prefix . $arguments[2];
+        } else {
+            for ($i = $firstKeyOffset; $i < $argumentsCount; ++$i) {
+                $arguments[$i] = $prefix . $arguments[$i];
+            }
+        }
+
+        $this->setRawArguments($arguments);
     }
 }
