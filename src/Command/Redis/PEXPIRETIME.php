@@ -32,8 +32,6 @@ class PEXPIRETIME extends RedisCommand
      */
     public function prefixKeys($prefix)
     {
-        if ($this->getArguments()) {
-            $this->applyPrefixForFirstArgument($prefix);
-        }
+        $this->applyPrefixForFirstArgument($prefix);
     }
 }

@@ -50,16 +50,17 @@ class PrefixableCommandTest extends PredisTestCase
     }
 
     /**
+     * @dataProvider firstArgumentProvider
      * @group disconnected
+     * @param  array $actualArguments
+     * @param  array $expectedArguments
      * @return void
      */
-    public function testApplyPrefixForFirstArgument(): void
+    public function testApplyPrefixForFirstArgument(array $actualArguments, array $expectedArguments): void
     {
-        $arguments = ['arg1', 'arg2', 'arg3'];
-        $expectedArguments = ['prefix:arg1', 'arg2', 'arg3'];
         $prefix = 'prefix:';
 
-        $this->testClass->setArguments($arguments);
+        $this->testClass->setArguments($actualArguments);
         $this->testClass->applyPrefixForFirstArgument($prefix);
 
         $this->assertSame($expectedArguments, $this->testClass->getArguments());
@@ -148,6 +149,20 @@ class PrefixableCommandTest extends PredisTestCase
         $this->testClass->applyPrefixForNumkeysArguments('prefix:', $numkeysOffset);
 
         $this->assertSame($expectedArguments, $this->testClass->getArguments());
+    }
+
+    public function firstArgumentProvider(): array
+    {
+        return [
+            'with empty arguments' => [
+                [],
+                [],
+            ],
+            'with non-empty arguments' => [
+                ['arg1', 'arg2', 'arg3'],
+                ['prefix:arg1', 'arg2', 'arg3'],
+            ],
+        ];
     }
 
     public function firstTwoArgumentsProvider(): array

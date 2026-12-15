@@ -47,9 +47,10 @@ abstract class PrefixableCommand extends Command implements PrefixableCommandInt
      */
     public function applyPrefixForFirstArgument(string $prefix): void
     {
-        $arguments = $this->getArguments();
-        $arguments[0] = $prefix . $arguments[0];
-        $this->setRawArguments($arguments);
+        if ($arguments = $this->getArguments()) {
+            $arguments[0] = $prefix . $arguments[0];
+            $this->setRawArguments($arguments);
+        }
     }
 
     /**
