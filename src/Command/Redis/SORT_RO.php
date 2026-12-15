@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\By\ByArgument;
 use Predis\Command\Traits\Get\Get;
 use Predis\Command\Traits\Limit\LimitObject;
@@ -70,5 +70,43 @@ class SORT_RO extends RedisCommand
 
         $this->setBy($arguments);
         $this->filterArguments();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        // Options left out by filterArguments() leave gaps in the indexes.
+        $arguments = array_values($this->getArguments());
+
+        if (!$arguments) {
+            return;
+        }
+
+        $arguments[0] = $prefix . $arguments[0];
+
+        for ($i = 1, $count = count($arguments); $i < $count; ++$i) {
+            switch (strtoupper((string) $arguments[$i])) {
+                case 'BY':
+                    if (isset($arguments[++$i])) {
+                        $arguments[$i] = $prefix . $arguments[$i];
+                    }
+                    break;
+
+                case 'GET':
+                    // GET # returns the element itself and not a key.
+                    if (isset($arguments[++$i]) && $arguments[$i] !== '#') {
+                        $arguments[$i] = $prefix . $arguments[$i];
+                    }
+                    break;
+
+                case 'LIMIT':
+                    $i += 2;
+                    break;
+            }
+        }
+
+        $this->setRawArguments($arguments);
     }
 }

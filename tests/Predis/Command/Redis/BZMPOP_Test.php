@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 use UnexpectedValueException;
 
@@ -52,6 +53,22 @@ class BZMPOP_Test extends PredisCommandTestCase
     public function testParseResponse(array $actualResponse, array $expectedResponse): void
     {
         $this->assertSame($expectedResponse, $this->getCommand()->parseResponse($actualResponse));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -219,6 +236,24 @@ class BZMPOP_Test extends PredisCommandTestCase
                 'min',
                 0,
                 'Wrong count argument value or position offset',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with default modifier and count' => [
+                [10, ['key1']],
+                [10, 1, 'prefix:key1', 'MIN'],
+            ],
+            'with one key' => [
+                [10, ['key1'], 'min', 1],
+                [10, 1, 'prefix:key1', 'MIN', 'COUNT', 1],
+            ],
+            'with multiple keys and count' => [
+                [10, ['key1', 'key2', 'key3'], 'max', 20],
+                [10, 3, 'prefix:key1', 'prefix:key2', 'prefix:key3', 'MAX', 'COUNT', 20],
             ],
         ];
     }

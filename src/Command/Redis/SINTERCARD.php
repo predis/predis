@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\Keys;
 use Predis\Command\Traits\Limit\Limit;
 
@@ -39,5 +39,13 @@ class SINTERCARD extends RedisCommand
         $arguments = $this->getArguments();
 
         $this->setKeys($arguments);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForNumkeysArguments($prefix, static::$keysArgumentPositionOffset);
     }
 }

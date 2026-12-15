@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis\Json;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\PredisCommandTestCase;
 
 class JSONDEBUG_Test extends PredisCommandTestCase
@@ -52,6 +53,20 @@ class JSONDEBUG_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -133,6 +148,24 @@ class JSONDEBUG_Test extends PredisCommandTestCase
                 ['key', '$', '{"key1":{"key2":"value2"}}'],
                 'key',
                 '$.key3',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'MEMORY with path' => [
+                ['MEMORY', 'key', '$'],
+                ['MEMORY', 'prefix:key', '$'],
+            ],
+            'MEMORY without path' => [
+                ['MEMORY', 'key'],
+                ['MEMORY', 'prefix:key'],
+            ],
+            'HELP' => [
+                ['HELP'],
+                ['HELP'],
             ],
         ];
     }

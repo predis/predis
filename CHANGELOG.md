@@ -1,5 +1,9 @@
 ## Changelog
 
+## Unreleased
+### Fixed
+- Respect `prefix` for 47 commands that ignored it, including `COPY`, `GETEX`, `LCS`, `SORT_RO`, `XREAD`, `ZRANGESTORE` and the vector set commands. If you prefixed keys for these commands yourself, remove that prefix (#1802)
+
 ## v3.8.1 (2026-12-13)
 ### Added
 - Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)

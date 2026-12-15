@@ -116,6 +116,93 @@ class PrefixableCommandTest extends PredisTestCase
         $this->assertSame($expectedArguments, $this->testClass->getArguments());
     }
 
+    /**
+     * @dataProvider firstTwoArgumentsProvider
+     * @group disconnected
+     * @param  array $actualArguments
+     * @param  array $expectedArguments
+     * @return void
+     */
+    public function testApplyPrefixForFirstTwoArguments(array $actualArguments, array $expectedArguments): void
+    {
+        $this->testClass->setRawArguments($actualArguments);
+        $this->testClass->applyPrefixForFirstTwoArguments('prefix:');
+
+        $this->assertSame($expectedArguments, $this->testClass->getArguments());
+    }
+
+    /**
+     * @dataProvider numkeysArgumentsProvider
+     * @group disconnected
+     * @param  array $actualArguments
+     * @param  int   $numkeysOffset
+     * @param  array $expectedArguments
+     * @return void
+     */
+    public function testApplyPrefixForNumkeysArguments(
+        array $actualArguments,
+        int $numkeysOffset,
+        array $expectedArguments
+    ): void {
+        $this->testClass->setRawArguments($actualArguments);
+        $this->testClass->applyPrefixForNumkeysArguments('prefix:', $numkeysOffset);
+
+        $this->assertSame($expectedArguments, $this->testClass->getArguments());
+    }
+
+    public function firstTwoArgumentsProvider(): array
+    {
+        return [
+            'with empty arguments' => [
+                [],
+                [],
+            ],
+            'with one argument' => [
+                ['arg1'],
+                ['prefix:arg1'],
+            ],
+            'with trailing arguments' => [
+                ['arg1', 'arg2', 'arg3'],
+                ['prefix:arg1', 'prefix:arg2', 'arg3'],
+            ],
+            'with gaps in indexes' => [
+                [0 => 'arg1', 1 => 'arg2', 3 => 'arg3'],
+                ['prefix:arg1', 'prefix:arg2', 'arg3'],
+            ],
+        ];
+    }
+
+    public function numkeysArgumentsProvider(): array
+    {
+        return [
+            'with empty arguments' => [
+                [],
+                0,
+                [],
+            ],
+            'with numkeys first' => [
+                [2, 'key1', 'key2', 'LIMIT', 10],
+                0,
+                [2, 'prefix:key1', 'prefix:key2', 'LIMIT', 10],
+            ],
+            'with numkeys after another argument' => [
+                ['script', 1, 'key1', 'arg1'],
+                1,
+                ['script', 1, 'prefix:key1', 'arg1'],
+            ],
+            'with numkeys exceeding arguments' => [
+                [3, 'key1', 'key2'],
+                0,
+                [3, 'prefix:key1', 'prefix:key2'],
+            ],
+            'with gaps in indexes' => [
+                [0 => 2, 1 => 'key1', 2 => 'key2', 4 => 'APPROX'],
+                0,
+                [2, 'prefix:key1', 'prefix:key2', 'APPROX'],
+            ],
+        ];
+    }
+
     public function interleavedArgumentsProvider(): array
     {
         return [

@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 
 class VLINKS_Test extends PredisCommandTestCase
@@ -58,6 +59,20 @@ class VLINKS_Test extends PredisCommandTestCase
 
         $command->setArguments(['key', 'value', true]);
         $this->assertEquals([['key' => 1.1]], $command->parseResponse([['key', '1.1']]));
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -122,5 +137,19 @@ class VLINKS_Test extends PredisCommandTestCase
         $this->assertIsArray($redis->vlinks('key', 'elem2'));
         $this->assertIsArray($redis->vlinks('key', 'elem2', true));
         $this->assertNull($redis->vlinks('wrong', 'elem2'));
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'without WITHSCORES' => [
+                ['key', 'elem'],
+                ['prefix:key', 'elem'],
+            ],
+            'with WITHSCORES' => [
+                ['key', 'elem', true],
+                ['prefix:key', 'elem', 'WITHSCORES'],
+            ],
+        ];
     }
 }

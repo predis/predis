@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\Approx;
 use Predis\Command\Traits\Keys;
 use Predis\Command\Traits\Limit\Limit;
@@ -48,5 +48,13 @@ class SUNIONCARD extends RedisCommand
 
         $this->setKeys($arguments);
         $this->filterArguments();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForNumkeysArguments($prefix, static::$keysArgumentPositionOffset);
     }
 }

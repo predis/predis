@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 /**
@@ -56,6 +57,22 @@ class GETEX_Test extends PredisCommandTestCase
         $command = $this->getCommand();
 
         $this->assertSame(1, $command->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -189,6 +206,24 @@ class GETEX_Test extends PredisCommandTestCase
             'without value provided' => [
                 ['key', 'ex'],
                 'You should provide value for current modifier',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with key only' => [
+                ['key'],
+                ['prefix:key'],
+            ],
+            'with EX modifier' => [
+                ['key', 'ex', 10],
+                ['prefix:key', 'EX', 10],
+            ],
+            'with PERSIST modifier' => [
+                ['key', 'persist'],
+                ['prefix:key', 'PERSIST'],
             ],
         ];
     }

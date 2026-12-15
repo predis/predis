@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 /**
  * @group commands
  * @group realm-server
@@ -54,6 +56,22 @@ class OBJECT_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame('ziplist', $this->getCommand()->parseResponse('ziplist'));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -153,5 +171,35 @@ class OBJECT_Test extends PredisCommandTestCase
         $redis = $this->getClient();
 
         $redis->object('INVALID', 'foo');
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'ENCODING subcommand' => [
+                ['ENCODING', 'key'],
+                ['ENCODING', 'prefix:key'],
+            ],
+            'FREQ subcommand' => [
+                ['FREQ', 'key'],
+                ['FREQ', 'prefix:key'],
+            ],
+            'IDLETIME subcommand' => [
+                ['IDLETIME', 'key'],
+                ['IDLETIME', 'prefix:key'],
+            ],
+            'REFCOUNT subcommand' => [
+                ['REFCOUNT', 'key'],
+                ['REFCOUNT', 'prefix:key'],
+            ],
+            'lowercase subcommand' => [
+                ['refcount', 'key'],
+                ['refcount', 'prefix:key'],
+            ],
+            'HELP subcommand without key' => [
+                ['HELP'],
+                ['HELP'],
+            ],
+        ];
     }
 }

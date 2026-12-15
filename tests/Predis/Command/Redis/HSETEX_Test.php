@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 class HSETEX_Test extends PredisCommandTestCase
@@ -40,6 +41,22 @@ class HSETEX_Test extends PredisCommandTestCase
     {
         $command = $this->getCommand();
         $command->setArguments($actualArguments);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
 
         $this->assertSame($expectedArguments, $command->getArguments());
     }
@@ -251,6 +268,24 @@ class HSETEX_Test extends PredisCommandTestCase
             'with wrong ttl modifier value' => [
                 ['key', ['field1', 'field2'], '', HSETEX::TTL_PXAT, 'wrong'],
                 'Modifier value is missing or incorrect type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with fields only' => [
+                ['key', ['field1' => 'value1', 'field2' => 'value2']],
+                ['prefix:key', 'FIELDS', 2, 'field1', 'value1', 'field2', 'value2'],
+            ],
+            'with FNX and EX modifiers' => [
+                ['key', ['field1' => 'value1'], 'fnx', 'ex', 10],
+                ['prefix:key', 'FNX', 'EX', 10, 'FIELDS', 1, 'field1', 'value1'],
+            ],
+            'with KEEPTTL modifier' => [
+                ['key', ['field1' => 'value1'], '', 'keepttl'],
+                ['prefix:key', 'KEEPTTL', 'FIELDS', 1, 'field1', 'value1'],
             ],
         ];
     }

@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 
 class VSIM_Test extends PredisCommandTestCase
@@ -62,6 +63,20 @@ class VSIM_Test extends PredisCommandTestCase
             ['elem1' => 0.1111, 'elem2' => 0.2222],
             $command->parseResponse(['elem1', '0.1111', 'elem2', '0.2222'])
         );
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -246,6 +261,28 @@ class VSIM_Test extends PredisCommandTestCase
             'with NOTHREAD' => [
                 ['key', 'elem1', true, false, null, null, null, null, null, false, true],
                 ['key', 'ELE', 'elem1', 'NOTHREAD'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with vector values' => [
+                ['key', [0.1, 0.2, 0.3]],
+                ['prefix:key', 'VALUES', 3, 0.1, 0.2, 0.3],
+            ],
+            'with FP32 blob' => [
+                ['key', 'blob'],
+                ['prefix:key', 'FP32', 'blob'],
+            ],
+            'with element' => [
+                ['key', 'elem', true],
+                ['prefix:key', 'ELE', 'elem'],
+            ],
+            'with element and all options' => [
+                ['key', 'elem', true, true, 5, 0.1, 10, '.year > 1950', 20, true, true],
+                ['prefix:key', 'ELE', 'elem', 'WITHSCORES', 'COUNT', 5, 'EPSILON', 0.1, 'EF', 10, 'FILTER', '.year > 1950', 'FILTER-EF', 20, 'TRUTH', 'NOTHREAD'],
             ],
         ];
     }
