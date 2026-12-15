@@ -13,6 +13,7 @@
 namespace Predis\Command\Redis;
 
 use Predis\Client;
+use Predis\Command\PrefixableCommand;
 
 class CLUSTER_Test extends PredisCommandTestCase
 {
@@ -89,6 +90,22 @@ class CLUSTER_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @group cluster
      * @return void
@@ -147,5 +164,27 @@ class CLUSTER_Test extends PredisCommandTestCase
         }
 
         $this->fail('The node executing CLUSTER commands does not own any slots');
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'KEYSLOT subcommand' => [
+                ['KEYSLOT', 'key'],
+                ['KEYSLOT', 'prefix:key'],
+            ],
+            'lowercase KEYSLOT subcommand' => [
+                ['keyslot', 'key'],
+                ['keyslot', 'prefix:key'],
+            ],
+            'non-keyed subcommand' => [
+                ['ADDSLOTSRANGE', 1, 1000],
+                ['ADDSLOTSRANGE', 1, 1000],
+            ],
+            'subcommand without arguments' => [
+                ['SHARDS'],
+                ['SHARDS'],
+            ],
+        ];
     }
 }

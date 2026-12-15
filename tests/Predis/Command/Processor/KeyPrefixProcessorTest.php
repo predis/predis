@@ -219,10 +219,10 @@ class KeyPrefixProcessorTest extends PredisTestCase
     public function testCommandsWithKeysArePrefixable(): void
     {
         $keyless = [
-            'ACL', 'AUTH', 'BGREWRITEAOF', 'BGSAVE', 'CLIENT', 'CLUSTER', 'COMMAND',
+            'ACL', 'AUTH', 'BGREWRITEAOF', 'BGSAVE', 'CLIENT', 'COMMAND',
             'CONFIG', 'DBSIZE', 'DISCARD', 'ECHO', 'EXEC', 'FAILOVER', 'FLUSHALL',
             'FLUSHDB', 'FUNCTION', 'HOTKEYS', 'INFO', 'LASTSAVE', 'MONITOR', 'MULTI',
-            'PING', 'PUBSUB', 'QUIT', 'RANDOMKEY', 'SAVE', 'SCAN', 'SCRIPT', 'SELECT',
+            'PING', 'QUIT', 'RANDOMKEY', 'SAVE', 'SCAN', 'SCRIPT', 'SELECT',
             'SENTINEL', 'SHUTDOWN', 'SLAVEOF', 'SLOWLOG', 'TIME', 'UNWATCH', 'WAITAOF',
             'FT.CONFIG', 'FT._LIST',
             'TS.MGET', 'TS.MRANGE', 'TS.MREVRANGE', 'TS.QUERYINDEX', 'TS.QUERYLABELS',
@@ -810,7 +810,19 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 ['key', '+', '-', 'LIMIT', '0', '10'],
                 ['prefix:key', '+', '-', 'LIMIT', '0', '10'],
             ],
+            ['PUBSUB',
+                ['CHANNELS', 'news:*'],
+                ['CHANNELS', 'prefix:news:*'],
+            ],
+            ['PUBSUB',
+                ['NUMSUB', 'ch1', 'ch2'],
+                ['NUMSUB', 'prefix:ch1', 'prefix:ch2'],
+            ],
             /* ---------------- Redis 3.0 ---------------- */
+            ['CLUSTER',
+                ['KEYSLOT', 'key'],
+                ['KEYSLOT', 'prefix:key'],
+            ],
             ['MIGRATE',
                 ['127.0.0.1', '6379', 'key', '0', '10', 'COPY', 'REPLACE'],
                 ['127.0.0.1', '6379', 'prefix:key', '0', '10', 'COPY', 'REPLACE'],
