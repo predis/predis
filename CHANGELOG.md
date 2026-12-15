@@ -2,7 +2,7 @@
 
 ## Unreleased
 ### Fixed
-- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded
+- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
 
 ## v3.8.1 (2026-12-13)
 ### Added
