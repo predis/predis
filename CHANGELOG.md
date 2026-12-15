@@ -1,5 +1,9 @@
 ## Changelog
 
+## Unreleased
+### Fixed
+- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded
+
 ## v3.8.1 (2026-12-13)
 ### Added
 - Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
