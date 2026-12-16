@@ -16,6 +16,7 @@ use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Consumer\Push\PushResponseInterface;
 use Predis\Protocol\Parser\ParserStrategyResolver;
 use Predis\Protocol\Parser\Strategy\ParserStrategyInterface;
 use Predis\Protocol\ProtocolException;
@@ -57,6 +58,13 @@ abstract class AbstractConnection implements NodeConnectionInterface
      * @var array<string, CommandInterface>
      */
     protected $sessionCommands = [];
+
+    /**
+     * Receives the RESP3 push frames that readResponse() skips.
+     *
+     * @var callable|null
+     */
+    private $pushCallback;
 
     /**
      * @param ParametersInterface $parameters Initialization parameters for the connection.
@@ -197,7 +205,61 @@ abstract class AbstractConnection implements NodeConnectionInterface
      */
     public function readResponse(CommandInterface $command)
     {
-        return $this->read();
+        $response = $this->read();
+
+        // With RESP3 the server can send a push frame, e.g. a client-side caching
+        // invalidation or a Pub/Sub message, right before the reply. It is not the
+        // reply, so skip it unless it is the push frame that answers the command,
+        // and hand it to the push callback, if any, so that it is not lost.
+        while ($response instanceof PushResponseInterface && !$this->isReplyPush($command, $response)) {
+            if ($this->pushCallback !== null) {
+                ($this->pushCallback)($response);
+            }
+
+            $response = $this->read();
+        }
+
+        return $response;
+    }
+
+    /**
+     * Sets a callback that receives the RESP3 push frames that readResponse()
+     * skips because they are not the reply to the command, e.g. Pub/Sub
+     * messages or client-side caching invalidations. Without a callback, they
+     * are dropped.
+     *
+     * @param  callable|null $callback Callback receiving a PushResponseInterface, or null to remove it.
+     * @return void
+     */
+    public function setPushCallback(?callable $callback): void
+    {
+        $this->pushCallback = $callback;
+    }
+
+    /**
+     * Returns the callback that receives the push frames readResponse() skips.
+     *
+     * @return callable|null
+     */
+    public function getPushCallback(): ?callable
+    {
+        return $this->pushCallback;
+    }
+
+    /**
+     * Checks if the push frame is the RESP3 reply to the command.
+     *
+     * @param  CommandInterface      $command
+     * @param  PushResponseInterface $push
+     * @return bool
+     */
+    private function isReplyPush(CommandInterface $command, PushResponseInterface $push): bool
+    {
+        $id = $command->getId();
+
+        return in_array($id, [
+            'SUBSCRIBE', 'UNSUBSCRIBE', 'PSUBSCRIBE', 'PUNSUBSCRIBE', 'SSUBSCRIBE', 'SUNSUBSCRIBE',
+        ], true) && $push->getDataType() === strtolower($id);
     }
 
     /**

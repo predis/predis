@@ -1,4 +1,8 @@
 ## Changelog
+## Unreleased
+
+### Fixed
+- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command and shifting all later replies; a running Pub/Sub or push consumer now receives the frames that other commands read before their reply (#1791)
 
 ## v3.8.1 (2026-12-13)
 ### Added
