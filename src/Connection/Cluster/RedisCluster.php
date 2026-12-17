@@ -197,6 +197,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         }
 
         $this->pool[(string) $connection] = $connection;
+        $this->addPushNode($connection);
         $this->slotmap->reset();
     }
 
@@ -209,6 +210,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
             $this->slotmap->reset();
             $this->slots = array_diff($this->slots, [$connection]);
             unset($this->pool[$id]);
+            $this->removePushNode($connection);
 
             return true;
         }

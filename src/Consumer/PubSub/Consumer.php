@@ -15,7 +15,6 @@ namespace Predis\Consumer\PubSub;
 use Predis\ClientException;
 use Predis\ClientInterface;
 use Predis\Command\Command;
-use Predis\Connection\AggregateConnectionInterface;
 use Predis\Connection\Cluster\ClusterInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
@@ -129,25 +128,21 @@ class Consumer extends AbstractConsumer
     protected function writeRequest($method, $arguments)
     {
         $command = $this->client->createCommand($method, Command::normalizeArguments($arguments));
-        $connection = $this->client->getConnection();
         $collector = ObservabilityInstance::getInstance()->getCollector();
 
         if ($collector === null) {
-            $connection->writeRequest($command);
-        } else {
-            // A subscription can open the connection, which is recorded with the custom attributes of the client.
-            $outer = $collector->setClientAttributes($this->getMetricAttributes());
+            $this->client->getConnection()->writeRequest($command);
 
-            try {
-                $connection->writeRequest($command);
-            } finally {
-                $collector->setClientAttributes($outer);
-            }
+            return;
         }
 
-        // With cluster, collect from the node the request went to.
-        if ($connection instanceof AggregateConnectionInterface) {
-            $this->collectPushFrames($connection->getConnectionByCommand($command));
+        // A subscription can open the connection, which is recorded with the custom attributes of the client.
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            $this->client->getConnection()->writeRequest($command);
+        } finally {
+            $collector->setClientAttributes($outer);
         }
     }
 
