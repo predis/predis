@@ -774,6 +774,16 @@ class StreamConnectionTest extends PredisConnectionTestCase
                 ],
                 ['orange', 'apple', true, 100, 999],
             ],
+            'set_with_duplicates' => [
+                3,
+                [[-1], [-1], [-1]],
+                [
+                    "~2\r\n+orange\r\n+orange\r\n",
+                    "+orange\r\n",
+                    "+orange\r\n",
+                ],
+                ['orange', 'orange'],
+            ],
             'push' => [
                 4,
                 [[-1], [-1], [-1], [-1]],

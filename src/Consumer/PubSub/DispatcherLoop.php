@@ -78,7 +78,7 @@ class DispatcherLoop extends AbstractDispatcherLoop
         foreach ($this->consumer as $message) {
             $kind = $message->kind;
 
-            if ($kind !== Consumer::MESSAGE && $kind !== Consumer::PMESSAGE) {
+            if ($kind !== Consumer::MESSAGE && $kind !== Consumer::SMESSAGE && $kind !== Consumer::PMESSAGE) {
                 if (isset($this->defaultCallback)) {
                     $callback = $this->defaultCallback;
                     $callback($message, $this);
