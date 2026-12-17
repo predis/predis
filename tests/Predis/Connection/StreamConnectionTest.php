@@ -17,6 +17,7 @@ use Predis\Client;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\Resource\Stream;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushResponse;
 use Predis\Protocol\ProtocolException;
@@ -654,10 +655,63 @@ class StreamConnectionTest extends PredisConnectionTestCase
     /**
      * @group disconnected
      */
-    public function testHasDataToRead(): void
+    public function testHasDataToReadReturnsFalseWhenDisconnected(): void
     {
         $parameters = new Parameters();
 
+        $this->mockStreamFactory
+            ->expects($this->never())
+            ->method('createStream');
+
+        $connection = new StreamConnection($parameters, $this->mockStreamFactory);
+        $this->assertFalse($connection->hasDataToRead());
+        $this->assertFalse($connection->isConnected());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testHasDataToReadChecksStreamReadinessWhenConnected(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+        $stream = new Stream($client);
+
+        try {
+            $this->mockStreamFactory
+                ->expects($this->once())
+                ->method('createStream')
+                ->withAnyParameters()
+                ->willReturn($stream);
+
+            $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
+            $connection->connect();
+
+            $this->assertFalse($connection->hasDataToRead());
+
+            fwrite($server, "+OK\r\n+PONG\r\n");
+            $this->assertTrue($connection->hasDataToRead());
+            $this->assertEquals(new Status('OK'), $connection->read());
+
+            $this->assertTrue($connection->hasDataToRead());
+            $this->assertEquals(new Status('PONG'), $connection->read());
+
+            $this->assertFalse($connection->hasDataToRead());
+        } finally {
+            $stream->close();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testHasDataToReadFallbackForGenericStreamInterface(): void
+    {
         $this->mockStreamFactory
             ->expects($this->once())
             ->method('createStream')
@@ -665,11 +719,20 @@ class StreamConnectionTest extends PredisConnectionTestCase
             ->willReturn($this->mockStream);
 
         $this->mockStream
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('eof')
             ->willReturn(false);
 
-        $connection = new StreamConnection($parameters, $this->mockStreamFactory);
+        $this->mockStream
+            ->expects($this->exactly(2))
+            ->method('getMetadata')
+            ->with('unread_bytes')
+            ->willReturnOnConsecutiveCalls(0, 5);
+
+        $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
+        $connection->connect();
+
+        $this->assertFalse($connection->hasDataToRead());
         $this->assertTrue($connection->hasDataToRead());
     }
 

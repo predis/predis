@@ -487,6 +487,57 @@ class StreamTest extends TestCase
     }
 
     /**
+     * @return void
+     */
+    public function testHasDataToReadDetectsReadableAndBufferedSocketData(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+        $stream = new Stream($client);
+
+        try {
+            $this->assertFalse($stream->hasDataToRead());
+
+            fwrite($server, "+FIRST\r\n+SECOND\r\n");
+            $this->assertTrue($stream->hasDataToRead());
+
+            // Reading the first line leaves the second line in PHP's stream buffer.
+            $this->assertSame("+FIRST\r\n", $stream->read(-1));
+            $this->assertTrue($stream->hasDataToRead());
+
+            $this->assertSame("+SECOND\r\n", $stream->read(-1));
+            $this->assertFalse($stream->hasDataToRead());
+
+            $stream->close();
+            $this->assertFalse($stream->hasDataToRead());
+        } finally {
+            $stream->close();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testHasDataToReadReturnsFalseForNonSelectableStream(): void
+    {
+        $resource = fopen('php://memory', 'r+');
+        $this->assertIsResource($resource);
+
+        $stream = new Stream($resource);
+
+        try {
+            $this->assertFalse($stream->hasDataToRead());
+        } finally {
+            $stream->close();
+        }
+    }
+
+    /**
      * Mimics error handlers installed by Laravel, Symfony and Laminas, which
      * convert engine notices/warnings into thrown exceptions unless the call
      * site suppressed them with `@` (see GH-1725). The runner's own ambient

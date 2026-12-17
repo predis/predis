@@ -16,6 +16,7 @@ use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\Resource\Stream;
 use Predis\Connection\Resource\StreamFactory;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushNotificationException;
@@ -299,7 +300,23 @@ class StreamConnection extends AbstractConnection
      */
     public function hasDataToRead(): bool
     {
-        return !$this->getResource()->eof();
+        if (!$this->isConnected()) {
+            return false;
+        }
+
+        $stream = $this->getResource();
+
+        if ($stream instanceof Stream) {
+            return $stream->hasDataToRead();
+        }
+
+        if ($stream->eof()) {
+            return false;
+        }
+
+        $unreadBytes = $stream->getMetadata('unread_bytes');
+
+        return is_int($unreadBytes) && $unreadBytes > 0;
     }
 
     /**

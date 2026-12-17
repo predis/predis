@@ -1,6 +1,9 @@
 ## Changelog
 ## Unreleased
 
+### Fixed
+- Fixed `StreamConnection::hasDataToRead()` to check for readable or buffered stream data without connecting disconnected streams (#1799)
+
 ### Maintenance
 - Added native types to private methods in the connection and cluster layer
 

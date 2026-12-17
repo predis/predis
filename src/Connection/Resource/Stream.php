@@ -12,6 +12,7 @@
 
 namespace Predis\Connection\Resource;
 
+use Error;
 use InvalidArgumentException;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -335,5 +336,38 @@ class Stream implements StreamInterface
         $metadata = stream_get_meta_data($this->stream);
 
         return $metadata[$key] ?? null;
+    }
+
+    /**
+     * Checks whether the stream has buffered or immediately readable data
+     * without blocking.
+     *
+     * @return bool
+     */
+    public function hasDataToRead(): bool
+    {
+        if (!isset($this->stream) || !$this->isReadable() || $this->eof()) {
+            return false;
+        }
+
+        $metadata = stream_get_meta_data($this->stream);
+
+        if (isset($metadata['unread_bytes']) && $metadata['unread_bytes'] > 0) {
+            return true;
+        }
+
+        $read = [$this->stream];
+        $write = null;
+        $except = null;
+
+        // Non-selectable streams (e.g. php://memory) emit a warning and return
+        // false on PHP 7.x, or throw ValueError on PHP 8.0+.
+        try {
+            $ready = @stream_select($read, $write, $except, 0, 0);
+        } catch (Error $e) {
+            return false;
+        }
+
+        return $ready !== false && $ready > 0;
     }
 }

@@ -19,6 +19,7 @@ use Predis\Command;
 use Predis\Connection;
 use Predis\Connection\FactoryInterface;
 use Predis\Connection\Parameters;
+use Predis\Connection\Resource\Stream;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Connection\StreamConnection;
 use Predis\Response;
@@ -2324,5 +2325,57 @@ class RedisClusterTest extends PredisTestCase
         }
 
         $cluster->write($command->serializeCommand());
+    }
+
+    /**
+     * Regression test for GH-1799: RedisCluster::read() must skip disconnected
+     * nodes without opening them and skip connected idle nodes without blocking,
+     * reading from the node that actually has a frame ready.
+     *
+     * @group disconnected
+     */
+    public function testReadSkipsDisconnectedAndIdleNodesToReadReadyNode(): void
+    {
+        $idlePair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $readyPair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($idlePair);
+        $this->assertIsArray($readyPair);
+
+        [$idleServer, $idleClient] = $idlePair;
+        [$readyServer, $readyClient] = $readyPair;
+
+        try {
+            $disconnectedFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $disconnectedFactory->expects($this->never())->method('createStream');
+            $node1 = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7000]), $disconnectedFactory);
+
+            $idleFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $idleFactory->expects($this->once())->method('createStream')->willReturn(new Stream($idleClient));
+            $node2 = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7001]), $idleFactory);
+            $node2->connect();
+
+            $readyFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $readyFactory->expects($this->once())->method('createStream')->willReturn(new Stream($readyClient));
+            $node3 = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7002]), $readyFactory);
+            $node3->connect();
+
+            fwrite($readyServer, "*3\r\n\$10\r\nssubscribe\r\n\$6\r\nchan:a\r\n:1\r\n");
+
+            $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
+            $cluster->add($node1);
+            $cluster->add($node2);
+            $cluster->add($node3);
+
+            $this->assertSame(['ssubscribe', 'chan:a', 1], $cluster->read());
+            $this->assertFalse($node1->isConnected());
+        } finally {
+            $node2->disconnect();
+            $node3->disconnect();
+            foreach ([$idleServer, $readyServer] as $resource) {
+                if (is_resource($resource)) {
+                    fclose($resource);
+                }
+            }
+        }
     }
 }
