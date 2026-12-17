@@ -26,7 +26,7 @@ use Predis\TimeoutException;
  * Base class with the common logic used by connection classes to communicate
  * with Redis.
  */
-abstract class AbstractConnection implements NodeConnectionInterface
+abstract class AbstractConnection implements NodeConnectionInterface, PushCallbackAwareInterface
 {
     /**
      * @var ParserStrategyInterface

@@ -13,8 +13,8 @@
 namespace Predis\Consumer;
 
 use Predis\ClientInterface;
-use Predis\Connection\AbstractConnection;
 use Predis\Connection\NodeConnectionInterface;
+use Predis\Connection\PushCallbackAwareInterface;
 use Predis\Consumer\Push\PushResponseInterface;
 use ReturnTypeWillChange;
 use SplQueue;
@@ -51,7 +51,7 @@ abstract class AbstractConsumer implements ConsumerInterface
     private $pushCallback;
 
     /**
-     * @var AbstractConnection[]
+     * @var PushCallbackAwareInterface[]
      */
     private $pushConnections = [];
 
@@ -63,12 +63,12 @@ abstract class AbstractConsumer implements ConsumerInterface
     /**
      * Collects the push frames that commands run on the same client read
      * before their reply, so that the consumer returns them instead of losing
-     * them.
+     * them. With a cluster or replication connection, the frames of every node
+     * are collected.
      *
-     * @param  NodeConnectionInterface|null $connection Node connection to collect from, by default the client connection.
      * @return void
      */
-    protected function collectPushFrames(?NodeConnectionInterface $connection = null): void
+    protected function collectPushFrames(): void
     {
         if ($this->pushCallback === null) {
             // Captures only the queue: capturing the consumer would keep it
@@ -79,11 +79,9 @@ abstract class AbstractConsumer implements ConsumerInterface
             };
         }
 
-        $connection = $connection ?? $this->client->getConnection();
+        $connection = $this->client->getConnection();
 
-        // An aggregate connection is not walked: that can open connections and
-        // reset the cluster slot map. Callers pass the node they wrote to.
-        if (!$connection instanceof AbstractConnection) {
+        if (!$connection instanceof PushCallbackAwareInterface) {
             return;
         }
 

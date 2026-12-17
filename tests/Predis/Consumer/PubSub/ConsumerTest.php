@@ -512,6 +512,31 @@ class ConsumerTest extends PredisTestCase
 
     /**
      * @group connected
+     * @group cluster
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testShardedSubscriptionReadByAnotherCommandIsQueuedForTheConsumerOnClusterResp3(): void
+    {
+        $options = ['cluster' => 'redis', 'parameters' => ['protocol' => 3]];
+        $client = new Client($this->getDefaultParametersArray(), $options);
+
+        // The hash tag keeps the channel and the key on the same node.
+        $client->set('{pubsub}:key', 'value');
+        $pubsub = new PubSubConsumer($client);
+        $pubsub->ssubscribe('{pubsub}:channel');
+
+        // The confirmation arrives before the reply to GET.
+        $this->assertSame('value', $client->get('{pubsub}:key'));
+
+        $confirmation = $pubsub->current();
+        $this->assertSame('ssubscribe', $confirmation->kind);
+        $this->assertSame('{pubsub}:channel', $confirmation->channel);
+        $this->assertSame(1, $confirmation->payload);
+    }
+
+    /**
+     * @group connected
      * @group relay-incompatible
      * @requiresRedisVersion >= 6.0.0
      */

@@ -237,6 +237,7 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
         }
 
         $this->pool[(string) $connection] = $connection;
+        $this->addPushNode($connection);
 
         $this->reset();
     }
@@ -259,6 +260,7 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
         }
 
         unset($this->pool[(string) $connection]);
+        $this->removePushNode($connection);
 
         $this->reset();
 

@@ -135,6 +135,7 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
         }
 
         $this->pool[(string) $connection] = $connection;
+        $this->addPushNode($connection);
 
         $this->reset();
     }
@@ -153,6 +154,7 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
         }
 
         unset($this->pool[(string) $connection]);
+        $this->removePushNode($connection);
 
         if ($this->aliases && $alias = $connection->getParameters()->alias) {
             unset($this->aliases[$alias]);

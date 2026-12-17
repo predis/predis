@@ -123,6 +123,7 @@ class PredisCluster extends AbstractAggregateConnection implements ClusterInterf
         $parameters = $connection->getParameters();
 
         $this->pool[(string) $connection] = $connection;
+        $this->addPushNode($connection);
 
         if (isset($parameters->alias)) {
             $this->aliases[$parameters->alias] = $connection;
@@ -139,6 +140,7 @@ class PredisCluster extends AbstractAggregateConnection implements ClusterInterf
         if (false !== $id = array_search($connection, $this->pool, true)) {
             unset($this->pool[$id]);
             $this->distributor->remove($connection);
+            $this->removePushNode($connection);
 
             if ($this->aliases && $alias = $connection->getParameters()->alias) {
                 unset($this->aliases[$alias]);

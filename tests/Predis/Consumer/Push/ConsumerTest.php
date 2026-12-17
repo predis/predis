@@ -13,6 +13,7 @@
 namespace Predis\Consumer\Push;
 
 use PHPUnit\Framework\MockObject\MockObject;
+use Predis\Client;
 use Predis\ClientInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Connection\Parameters;
@@ -163,5 +164,42 @@ class ConsumerTest extends PredisTestCase
         }
 
         $this->assertNull($connection->getPushCallback());
+    }
+
+    /**
+     * @group connected
+     * @group cluster
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testInvalidationReadByAnotherCommandIsQueuedForTheConsumerOnClusterResp3(): void
+    {
+        $options = ['cluster' => 'redis', 'parameters' => ['protocol' => 3]];
+        $client = new Client($this->getDefaultParametersArray(), $options);
+        $other = new Client($this->getDefaultParametersArray(), $options);
+
+        // The hash tag keeps every key on the same node.
+        $client->set('{push}:1', 'one');
+        $client->set('{push}:2', 'two');
+        $client->set('{push}:3', 'three');
+        $push = $client->push(static function (ClientInterface $client) {
+            $client->getConnection()->executeCommandOnEachNode(
+                $client->createCommand('CLIENT', ['TRACKING', 'ON'])
+            );
+            $client->get('{push}:1');
+            $client->get('{push}:3');
+        });
+
+        // The invalidation for {push}:1 arrives before the reply to GET
+        // {push}:2, the one for {push}:3 stays in the socket.
+        $other->set('{push}:1', 'changed');
+        usleep(100000);
+        $this->assertSame('two', $client->get('{push}:2'));
+        $other->set('{push}:3', 'changed');
+        usleep(100000);
+
+        $notification = $push->current();
+        $this->assertSame('invalidate', $notification->getDataType());
+        $this->assertSame([['{push}:1']], $notification->getPayload());
     }
 }

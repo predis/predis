@@ -15,7 +15,6 @@ namespace Predis\Consumer\PubSub;
 use Predis\ClientException;
 use Predis\ClientInterface;
 use Predis\Command\Command;
-use Predis\Connection\AggregateConnectionInterface;
 use Predis\Connection\Cluster\ClusterInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
@@ -126,16 +125,11 @@ class Consumer extends AbstractConsumer
      */
     protected function writeRequest($method, $arguments)
     {
-        $command = $this->client->createCommand($method,
-            Command::normalizeArguments($arguments)
+        $this->client->getConnection()->writeRequest(
+            $this->client->createCommand($method,
+                Command::normalizeArguments($arguments)
+            )
         );
-        $connection = $this->client->getConnection();
-        $connection->writeRequest($command);
-
-        // With cluster, collect from the node the request went to.
-        if ($connection instanceof AggregateConnectionInterface) {
-            $this->collectPushFrames($connection->getConnectionByCommand($command));
-        }
     }
 
     /**
