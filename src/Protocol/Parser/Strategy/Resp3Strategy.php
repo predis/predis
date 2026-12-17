@@ -116,18 +116,20 @@ class Resp3Strategy extends Resp2Strategy
 
     /**
      * Parse big number RESP3 type.
-     * Depends on PHP environment returns float on numbers that reaches max integer limit.
+     * Returns a float when the number is outside the range of a PHP integer.
      *
      * @param  string    $string
      * @return int|float
      */
     protected function parseBigNumber(string $string)
     {
-        if (bccomp($string, PHP_INT_MAX) === 1) {
+        $integer = filter_var($string, FILTER_VALIDATE_INT);
+
+        if ($integer === false) {
             return (float) $string;
         }
 
-        return $this->parseInteger($string);
+        return $integer;
     }
 
     /**

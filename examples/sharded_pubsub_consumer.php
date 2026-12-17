@@ -39,7 +39,7 @@ foreach ($pubSub as $message) {
             echo "Subscribed to {$message->channel}", PHP_EOL;
             break;
 
-        case 'message':
+        case 'smessage':
             if ($message->channel == 'control_channel') {
                 if ($message->payload == 'quit_loop') {
                     echo 'Aborting pubsub loop...', PHP_EOL;
