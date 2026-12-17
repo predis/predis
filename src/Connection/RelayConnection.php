@@ -129,7 +129,7 @@ class RelayConnection extends AbstractConnection
     /**
      * Checks if the Relay extension is loaded in PHP.
      */
-    private function assertExtensions()
+    private function assertExtensions(): void
     {
         if (!extension_loaded('relay')) {
             throw new NotSupportedException(

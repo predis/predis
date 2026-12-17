@@ -1,4 +1,12 @@
 ## Changelog
+## Unreleased
+
+### Maintenance
+- Added native types to private methods in the connection and cluster layer
+
+## Unreleased
+### Fixed
+- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
 
 ## Unreleased
 ### Fixed
