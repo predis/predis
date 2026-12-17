@@ -2,7 +2,29 @@
 ## Unreleased
 
 ### Maintenance
-- Added testing with Redis 8.12 GA
+- Added native types to private methods in the connection and cluster layer
+
+## Unreleased
+### Fixed
+- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
+
+## Unreleased
+### Fixed
+- Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
+
+## v3.8.1 (2026-12-13)
+### Added
+- Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
+
+### Changed
+- Require `psr/http-message` 1.1 or later (#1795)
+- Don't require `bcmath` extension for RESP3 big number replies (#1790)
+
+### Fixed
+- Fixed RESP3 big number replies below `PHP_INT_MIN` (#1790)
+
+### Security
+- Fixed quadratic-time parsing of RESP3 sets (GHSA-wv76-v8xg-gx83)
 
 ## v3.8.0 (2026-11-23)
 ### Added

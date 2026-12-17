@@ -82,7 +82,7 @@ class HashRing implements DistributorInterface, HashGeneratorInterface
     /**
      * Resets the distributor.
      */
-    private function reset()
+    private function reset(): void
     {
         unset(
             $this->ring,
@@ -93,20 +93,16 @@ class HashRing implements DistributorInterface, HashGeneratorInterface
 
     /**
      * Returns the initialization status of the distributor.
-     *
-     * @return bool
      */
-    private function isInitialized()
+    private function isInitialized(): bool
     {
         return isset($this->ringKeys);
     }
 
     /**
      * Calculates the total weight of all the nodes in the distributor.
-     *
-     * @return int
      */
-    private function computeTotalWeight()
+    private function computeTotalWeight(): int
     {
         $totalWeight = 0;
 
@@ -120,7 +116,7 @@ class HashRing implements DistributorInterface, HashGeneratorInterface
     /**
      * Initializes the distributor.
      */
-    private function initialize()
+    private function initialize(): void
     {
         if ($this->isInitialized()) {
             return;

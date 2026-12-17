@@ -136,14 +136,14 @@ class Parameters implements ParametersInterface
         if (stripos($uri, 'redis') === 0) {
             if (isset($parsed['user'])) {
                 if (strlen($parsed['user'])) {
-                    $parsed['username'] = $parsed['user'];
+                    $parsed['username'] = rawurldecode($parsed['user']);
                 }
                 unset($parsed['user']);
             }
 
             if (isset($parsed['pass'])) {
                 if (strlen($parsed['pass'])) {
-                    $parsed['password'] = $parsed['pass'];
+                    $parsed['password'] = rawurldecode($parsed['pass']);
                 }
                 unset($parsed['pass']);
             }
