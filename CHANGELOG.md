@@ -1,15 +1,11 @@
-## Changelog
-## Unreleased
+# Changelog
 
+## Unreleased
 ### Maintenance
-- Added native types to private methods in the connection and cluster layer
+- Added native types to private methods in the connection and cluster layer (#1794)
 
-## Unreleased
 ### Fixed
 - Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
-
-## Unreleased
-### Fixed
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
 
 ## v3.8.1 (2026-12-13)
