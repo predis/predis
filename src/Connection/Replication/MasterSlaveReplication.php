@@ -287,10 +287,8 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
 
     /**
      * Returns the connection associated to the master server.
-     *
-     * @return NodeConnectionInterface
      */
-    private function getMasterOrDie()
+    private function getMasterOrDie(): NodeConnectionInterface
     {
         if (!$connection = $this->getMaster()) {
             throw new MissingMasterException('No master server available for replication');
@@ -369,10 +367,8 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
      * Handles response from INFO.
      *
      * @param string $response
-     *
-     * @return array
      */
-    private function handleInfoResponse($response)
+    private function handleInfoResponse($response): array
     {
         $info = [];
 
@@ -480,7 +476,7 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
      * @return mixed
      * @throws Throwable
      */
-    private function retryCommandOnFailure(CommandInterface $command, $method)
+    private function retryCommandOnFailure(CommandInterface $command, string $method)
     {
         $parameters = $this->getParameters();
 
@@ -600,10 +596,9 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
      * Handle connection exception.
      *
      * @param  ConnectionException                 $exception
-     * @return void
      * @throws ClientException|ConnectionException
      */
-    private function onConnectionExceptionCallback(ConnectionException $exception)
+    private function onConnectionExceptionCallback(ConnectionException $exception): void
     {
         $connection = $exception->getConnection();
         $connection->disconnect();
@@ -630,10 +625,9 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
      * Exception handling callback.
      *
      * @param  Throwable $exception
-     * @return void
      * @throws Throwable
      */
-    private function onFailCallback(Throwable $exception)
+    private function onFailCallback(Throwable $exception): void
     {
         if ($exception instanceof ConnectionException) {
             $this->onConnectionExceptionCallback($exception);
@@ -662,11 +656,10 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
 
     /**
      * @param  MissingMasterException $exception
-     * @return void
      * @throws ClientException
      * @throws MissingMasterException
      */
-    private function onMissingMasterException(MissingMasterException $exception)
+    private function onMissingMasterException(MissingMasterException $exception): void
     {
         if ($this->autoDiscovery) {
             $this->discover();
