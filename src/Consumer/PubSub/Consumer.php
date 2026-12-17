@@ -33,6 +33,7 @@ class Consumer extends AbstractConsumer
     public const PSUBSCRIBE = 'psubscribe';
     public const PUNSUBSCRIBE = 'punsubscribe';
     public const MESSAGE = 'message';
+    public const SMESSAGE = 'smessage';
     public const PMESSAGE = 'pmessage';
     public const PONG = 'pong';
 
@@ -311,6 +312,7 @@ class Consumer extends AbstractConsumer
                 // no break
 
             case self::MESSAGE:
+            case self::SMESSAGE:
                 return (object) [
                     'kind' => $response[0],
                     'channel' => $response[1],
