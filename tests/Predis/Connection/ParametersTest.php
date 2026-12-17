@@ -199,6 +199,17 @@ class ParametersTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testRedisSchemeDecodesPercentEncodedUsernameAndPassword(): void
+    {
+        $parameters = Parameters::parse('redis://us%40er:p%40ss%3Aw%2Ford%25@10.10.10.10/5');
+
+        $this->assertSame('us@er', $parameters['username']);
+        $this->assertSame('p@ss:w/ord%', $parameters['password']);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testRedisSchemeDoesNotOverridesUsernameAndPasswordInQueryStringOnEmptyAuthFragment(): void
     {
         $parameters = Parameters::parse('redis://:@10.10.10.10/5?username=predis&password=secret');
