@@ -4,6 +4,10 @@
 ### Maintenance
 - Added native types to private methods in the connection and cluster layer
 
+## Unreleased
+### Fixed
+- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
+
 ## v3.8.1 (2026-12-13)
 ### Added
 - Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
