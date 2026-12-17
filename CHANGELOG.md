@@ -2,7 +2,7 @@
 
 ## Unreleased
 ### Changed
-- Changed `RedisCluster` to reuse the connection parameters of known nodes (scheme, credentials, TLS options) when connecting to nodes from the slot map or redirections (#1259)
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
 
 ## v3.8.1 (2026-12-13)
 ### Added
