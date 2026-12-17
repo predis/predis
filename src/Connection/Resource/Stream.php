@@ -340,14 +340,19 @@ class Stream implements StreamInterface
 
     /**
      * Checks whether the stream has buffered or immediately readable data
-     * without blocking.
+     * (or has reached EOF) without blocking.
      *
      * @return bool
      */
     public function hasDataToRead(): bool
     {
-        if (!isset($this->stream) || !$this->isReadable() || $this->eof()) {
+        if (!isset($this->stream) || !$this->isReadable()) {
             return false;
+        }
+
+        // Treat EOF on an open stream as readable so read() surfaces peer closure.
+        if ($this->eof()) {
+            return true;
         }
 
         $metadata = stream_get_meta_data($this->stream);
@@ -368,6 +373,14 @@ class Stream implements StreamInterface
             return false;
         }
 
-        return $ready !== false && $ready > 0;
+        if ($ready === false) {
+            $streamType = $metadata['stream_type'] ?? '';
+
+            // If stream_select() fails on a selectable stream (e.g. FD >= FD_SETSIZE),
+            // treat it as readable so callers do not skip waiting data forever.
+            return !in_array($streamType, ['MEMORY', 'TEMP', 'user-space'], true);
+        }
+
+        return $ready > 0;
     }
 }

@@ -718,21 +718,9 @@ class StreamConnectionTest extends PredisConnectionTestCase
             ->withAnyParameters()
             ->willReturn($this->mockStream);
 
-        $this->mockStream
-            ->expects($this->exactly(2))
-            ->method('eof')
-            ->willReturn(false);
-
-        $this->mockStream
-            ->expects($this->exactly(2))
-            ->method('getMetadata')
-            ->with('unread_bytes')
-            ->willReturnOnConsecutiveCalls(0, 5);
-
         $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
         $connection->connect();
 
-        $this->assertFalse($connection->hasDataToRead());
         $this->assertTrue($connection->hasDataToRead());
     }
 

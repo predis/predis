@@ -523,6 +523,88 @@ class StreamTest extends TestCase
     /**
      * @return void
      */
+    public function testHasDataToReadReturnsTrueOnPeerClosedSocketAndEof(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+        $stream = new Stream($client);
+
+        try {
+            fclose($server);
+            $server = null;
+
+            // Peer closure makes the socket readable so read() surfaces EOF.
+            $this->assertTrue($stream->hasDataToRead());
+
+            // Drive PHP's feof() flag to true on the open stream and verify
+            // hasDataToRead() still returns true instead of treating EOF as idle.
+            try {
+                $stream->read(-1);
+                $this->fail('Expected peer-closed read to throw RuntimeException.');
+            } catch (RuntimeException $e) {
+                $this->assertTrue($stream->eof());
+            }
+
+            $this->assertTrue($stream->hasDataToRead());
+
+            $stream->close();
+            $this->assertFalse($stream->hasDataToRead());
+        } finally {
+            $stream->close();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testHasDataToReadFallsBackToTrueWhenSelectFailsOnHighFd(): void
+    {
+        $fillers = [];
+        $server = null;
+        $stream = null;
+
+        try {
+            for ($i = 0; $i < 1030; ++$i) {
+                $handle = @fopen('/dev/null', 'rb');
+                if ($handle === false) {
+                    $this->markTestSkipped('Process file descriptor limit is below FD_SETSIZE.');
+                }
+                $fillers[] = $handle;
+            }
+
+            $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+            $this->assertIsArray($pair);
+
+            [$server, $client] = $pair;
+            $stream = new Stream($client);
+
+            fwrite($server, "+OK\r\n");
+
+            $this->assertTrue($stream->hasDataToRead());
+            $this->assertSame("+OK\r\n", $stream->read(-1));
+        } finally {
+            if ($stream instanceof Stream) {
+                $stream->close();
+            }
+            if (is_resource($server)) {
+                fclose($server);
+            }
+            foreach ($fillers as $handle) {
+                if (is_resource($handle)) {
+                    fclose($handle);
+                }
+            }
+        }
+    }
+
+    /**
+     * @return void
+     */
     public function testHasDataToReadReturnsFalseForNonSelectableStream(): void
     {
         $resource = fopen('php://memory', 'r+');

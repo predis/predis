@@ -310,13 +310,7 @@ class StreamConnection extends AbstractConnection
             return $stream->hasDataToRead();
         }
 
-        if ($stream->eof()) {
-            return false;
-        }
-
-        $unreadBytes = $stream->getMetadata('unread_bytes');
-
-        return is_int($unreadBytes) && $unreadBytes > 0;
+        return true;
     }
 
     /**

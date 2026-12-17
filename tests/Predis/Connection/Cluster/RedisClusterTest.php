@@ -25,6 +25,7 @@ use Predis\Connection\StreamConnection;
 use Predis\Response;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
+use Predis\TimeoutException;
 use PredisTestCase;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -2375,6 +2376,89 @@ class RedisClusterTest extends PredisTestCase
                 if (is_resource($resource)) {
                     fclose($resource);
                 }
+            }
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadSurfacesConnectionExceptionWhenPeerClosesAtEof(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+        $stream = new Stream($client);
+
+        try {
+            $factory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $factory->expects($this->once())->method('createStream')->willReturn($stream);
+
+            $node = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7001]), $factory);
+            $node->connect();
+
+            fclose($server);
+            $server = null;
+
+            // Mark feof() on the underlying stream to simulate a peer that closed
+            // before RedisCluster::read() polls it.
+            try {
+                $stream->read(-1);
+            } catch (RuntimeException $e) {
+                // Expected EOF read.
+            }
+            $this->assertTrue($stream->eof());
+
+            $cluster = new RedisCluster(new Connection\Factory(), new Parameters(['read_write_timeout' => 0.05]));
+            $cluster->add($node);
+
+            $this->expectException(Connection\ConnectionException::class);
+            $cluster->read();
+        } finally {
+            $node->disconnect();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadThrowsTimeoutExceptionWhenReadWriteTimeoutElapses(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+
+        try {
+            $factory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $factory->expects($this->once())->method('createStream')->willReturn(new Stream($client));
+
+            $node = new StreamConnection(
+                new Parameters(['host' => '127.0.0.1', 'port' => 7001, 'read_write_timeout' => 0.05]),
+                $factory
+            );
+            $node->connect();
+
+            $cluster = new RedisCluster(new Connection\Factory(), new Parameters(), null, 500000);
+            $cluster->add($node);
+
+            $start = microtime(true);
+
+            try {
+                $cluster->read();
+                $this->fail('Expected TimeoutException after read_write_timeout.');
+            } catch (TimeoutException $e) {
+                $this->assertSame($node, $e->getConnection());
+                $this->assertLessThan(0.4, microtime(true) - $start);
+            }
+        } finally {
+            $node->disconnect();
+            if (is_resource($server)) {
+                fclose($server);
             }
         }
     }
