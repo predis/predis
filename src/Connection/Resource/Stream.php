@@ -365,19 +365,40 @@ class Stream implements StreamInterface
         $write = null;
         $except = null;
 
-        // Non-selectable streams (e.g. php://memory) emit a warning and return
-        // false on PHP 7.x, or throw ValueError on PHP 8.0+.
+        // Capture stream_select() warnings without leaking them to application
+        // error handlers: non-selectable streams emit a warning and return
+        // false on PHP 7.x (or throw ValueError on PHP 8.0+), while FD >=
+        // FD_SETSIZE emits a warning and returns 0 on PHP 7.x or false on 8.x.
+        $selectFailed = false;
+        $nonSelectable = false;
+        set_error_handler(static function (int $severity, string $message) use (&$selectFailed, &$nonSelectable): bool {
+            $selectFailed = true;
+
+            if (false !== strpos($message, 'cannot represent a stream')) {
+                $nonSelectable = true;
+            }
+
+            return true;
+        });
+
         try {
-            $ready = @stream_select($read, $write, $except, 0, 0);
+            $ready = stream_select($read, $write, $except, 0, 0);
         } catch (Error $e) {
             return false;
+        } finally {
+            restore_error_handler();
         }
 
-        if ($ready === false) {
+        if ($ready === false || $selectFailed) {
+            if ($nonSelectable) {
+                return false;
+            }
+
             $streamType = $metadata['stream_type'] ?? '';
 
-            // If stream_select() fails on a selectable stream (e.g. FD >= FD_SETSIZE),
-            // treat it as readable so callers do not skip waiting data forever.
+            // If stream_select() fails or cannot monitor a selectable stream
+            // (e.g. FD >= FD_SETSIZE), treat it as readable so callers do not
+            // skip waiting data forever.
             return !in_array($streamType, ['MEMORY', 'TEMP', 'user-space'], true);
         }
 

@@ -585,7 +585,20 @@ class StreamTest extends TestCase
 
             fwrite($server, "+OK\r\n");
 
-            $this->assertTrue($stream->hasDataToRead());
+            $warnings = [];
+            set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+                $warnings[] = $message;
+
+                return true;
+            });
+
+            try {
+                $this->assertTrue($stream->hasDataToRead());
+            } finally {
+                restore_error_handler();
+            }
+
+            $this->assertSame([], $warnings);
             $this->assertSame("+OK\r\n", $stream->read(-1));
         } finally {
             if ($stream instanceof Stream) {
