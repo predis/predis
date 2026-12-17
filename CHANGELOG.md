@@ -12,6 +12,10 @@
 ### Fixed
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
 
+## Unreleased
+### Changed
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
+
 ## v3.8.1 (2026-12-13)
 ### Added
 - Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
