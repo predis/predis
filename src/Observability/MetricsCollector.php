@@ -383,6 +383,7 @@ class MetricsCollector
 
     /**
      * Records a failure that is about to be retried and counts the retry of the operation being measured.
+     * A retry made outside of an operation, like a Pub/Sub subscription written again, is not counted.
      *
      * @param Throwable $error
      */
@@ -392,7 +393,11 @@ class MetricsCollector
         $this->retryCause = null;
 
         $this->recordInternalError($cause, $node);
-        ++$this->retryAttempts;
+
+        // Outside of an operation nothing would reset the count.
+        if ($this->connection !== null) {
+            ++$this->retryAttempts;
+        }
     }
 
     /**

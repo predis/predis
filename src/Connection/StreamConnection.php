@@ -310,11 +310,7 @@ class StreamConnection extends AbstractConnection
                 $data = [];
 
                 for ($i = 0; $i < $parsedData['value']; ++$i) {
-                    $element = $this->read();
-
-                    if (!in_array($element, $data, true)) {
-                        $data[] = $element;
-                    }
+                    $data[] = $this->read();
                 }
 
                 return $data;
