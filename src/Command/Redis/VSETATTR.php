@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 class VSETATTR extends RedisCommand
 {
@@ -48,5 +48,13 @@ class VSETATTR extends RedisCommand
     public function parseResponse($data): bool
     {
         return (bool) $data;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForFirstArgument($prefix);
     }
 }

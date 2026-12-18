@@ -19,6 +19,7 @@ use Predis\Command\Argument\Geospatial\ByRadius;
 use Predis\Command\Argument\Geospatial\FromInterface;
 use Predis\Command\Argument\Geospatial\FromLonLat;
 use Predis\Command\Argument\Geospatial\FromMember;
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 class GEOSEARCHSTORE_Test extends PredisCommandTestCase
@@ -57,6 +58,22 @@ class GEOSEARCHSTORE_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -386,6 +403,20 @@ class GEOSEARCHSTORE_Test extends PredisCommandTestCase
                 ['destination', 'source', new FromLonLat(1, 4), new ByRadius(9999, 'km'), null, 0, false, 'wrong'],
                 UnexpectedValueException::class,
                 'Wrong STOREDIST argument type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with FROMMEMBER and BYRADIUS' => [
+                ['destination', 'source', new FromMember('member'), new ByRadius(1, 'km')],
+                ['prefix:destination', 'prefix:source', 'FROMMEMBER', 'member', 'BYRADIUS', 1, 'km'],
+            ],
+            'with FROMLONLAT, BYBOX and all optional arguments' => [
+                ['destination', 'source', new FromLonLat(1.1, 2.2), new ByBox(1, 1, 'km'), 'asc', 20, true, true],
+                ['prefix:destination', 'prefix:source', 'FROMLONLAT', 1.1, 2.2, 'BYBOX', 1, 1, 'km', 'ASC', 'COUNT', 20, 'ANY', 'STOREDIST'],
             ],
         ];
     }

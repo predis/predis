@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 /**
  * @group commands
  * @group realm-pubsub
@@ -85,5 +87,71 @@ class PUBSUB_Test extends PredisCommandTestCase
         $command = $this->getCommandWithArguments('numpat');
 
         $this->assertSame($expected, $command->parseResponse($response));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'CHANNELS without pattern' => [
+                ['CHANNELS'],
+                ['CHANNELS'],
+            ],
+            'CHANNELS with pattern' => [
+                ['CHANNELS', 'news:*'],
+                ['CHANNELS', 'prefix:news:*'],
+            ],
+            'lowercase channels with pattern' => [
+                ['channels', 'news:*'],
+                ['channels', 'prefix:news:*'],
+            ],
+            'SHARDCHANNELS without pattern' => [
+                ['SHARDCHANNELS'],
+                ['SHARDCHANNELS'],
+            ],
+            'SHARDCHANNELS with pattern' => [
+                ['SHARDCHANNELS', 'news:*'],
+                ['SHARDCHANNELS', 'prefix:news:*'],
+            ],
+            'NUMSUB without channels' => [
+                ['NUMSUB'],
+                ['NUMSUB'],
+            ],
+            'NUMSUB with channels' => [
+                ['NUMSUB', 'ch1', 'ch2'],
+                ['NUMSUB', 'prefix:ch1', 'prefix:ch2'],
+            ],
+            'SHARDNUMSUB without channels' => [
+                ['SHARDNUMSUB'],
+                ['SHARDNUMSUB'],
+            ],
+            'SHARDNUMSUB with channels' => [
+                ['SHARDNUMSUB', 'ch1', 'ch2'],
+                ['SHARDNUMSUB', 'prefix:ch1', 'prefix:ch2'],
+            ],
+            'NUMPAT' => [
+                ['NUMPAT'],
+                ['NUMPAT'],
+            ],
+            'HELP' => [
+                ['HELP'],
+                ['HELP'],
+            ],
+        ];
     }
 }

@@ -16,6 +16,10 @@
 ### Changed
 - Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
 
+## Unreleased
+### Fixed
+- Respect `prefix` for 49 commands that ignored it, including `COPY`, `GETEX`, `LCS`, `SORT_RO`, `XREAD`, `ZRANGESTORE` and the vector set commands (#1802)
+
 ## v3.8.1 (2026-12-13)
 ### Added
 - Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)

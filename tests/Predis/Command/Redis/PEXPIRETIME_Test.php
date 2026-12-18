@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 /**
  * @group commands
  * @group realm-keys
@@ -54,6 +56,36 @@ class PEXPIRETIME_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $actualArguments = ['key'];
+        $prefix = 'prefix:';
+        $expectedArguments = ['prefix:key'];
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPrefixKeysWithoutArguments(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame([], $command->getArguments());
     }
 
     /**

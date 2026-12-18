@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 use UnexpectedValueException;
 
@@ -31,6 +32,22 @@ class BZPOPMAX_Test extends PredisCommandTestCase
     protected function getExpectedId(): string
     {
         return 'BZPOPMAX';
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -97,5 +114,19 @@ class BZPOPMAX_Test extends PredisCommandTestCase
 
         $redis->set('bzpopmax_foo', 'bar');
         $redis->bzpopmax(['bzpopmax_foo'], 0);
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with one key' => [
+                [['key1'], 10],
+                ['prefix:key1', 10],
+            ],
+            'with multiple keys' => [
+                [['key1', 'key2', 'key3'], 10],
+                ['prefix:key1', 'prefix:key2', 'prefix:key3', 10],
+            ],
+        ];
     }
 }

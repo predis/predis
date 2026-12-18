@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 class XREAD_Test extends PredisCommandTestCase
 {
     /**
@@ -52,6 +54,20 @@ class XREAD_Test extends PredisCommandTestCase
             $this->getCommand()->parseResponse(
                 [['stream1', [['id1', ['field', 'value']], ['id2', ['field', 'value']]]]])
         );
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -200,6 +216,40 @@ class XREAD_Test extends PredisCommandTestCase
             'with all arguments' => [
                 [2, 20, ['key1', 'key2'], '0-0', '0-1'],
                 ['COUNT', 2, 'BLOCK', 20, 'STREAMS', 'key1', 'key2', '0-0', '0-1'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with STREAMS only' => [
+                [null, null, ['key1', 'key2'], '0-0', '0-1'],
+                ['STREAMS', 'prefix:key1', 'prefix:key2', '0-0', '0-1'],
+            ],
+            'with single stream' => [
+                [null, null, ['key1'], '0-0'],
+                ['STREAMS', 'prefix:key1', '0-0'],
+            ],
+            'with COUNT' => [
+                [2, null, ['key1', 'key2'], '0-0', '0-1'],
+                ['COUNT', 2, 'STREAMS', 'prefix:key1', 'prefix:key2', '0-0', '0-1'],
+            ],
+            'with BLOCK' => [
+                [null, 20, ['key1', 'key2'], '0-0', '0-1'],
+                ['BLOCK', 20, 'STREAMS', 'prefix:key1', 'prefix:key2', '0-0', '0-1'],
+            ],
+            'with COUNT and BLOCK' => [
+                [2, 20, ['key1', 'key2'], '0-0', '0-1'],
+                ['COUNT', 2, 'BLOCK', 20, 'STREAMS', 'prefix:key1', 'prefix:key2', '0-0', '0-1'],
+            ],
+            'with stream named STREAMS' => [
+                [2, 20, ['STREAMS', 'key2'], '0-0', '0-1'],
+                ['COUNT', 2, 'BLOCK', 20, 'STREAMS', 'prefix:STREAMS', 'prefix:key2', '0-0', '0-1'],
+            ],
+            'without STREAMS' => [
+                [null, null, null, '0-0', '0-1'],
+                ['0-0', '0-1'],
             ],
         ];
     }

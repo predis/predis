@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 
 class VRANDMEMBER_Test extends PredisCommandTestCase
@@ -55,6 +56,20 @@ class VRANDMEMBER_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertEquals(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -115,5 +130,19 @@ class VRANDMEMBER_Test extends PredisCommandTestCase
 
         $this->assertNull($redis->vrandmember('wrong'));
         $this->assertEmpty($redis->vrandmember('wrong', 2));
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'without count' => [
+                ['key'],
+                ['prefix:key'],
+            ],
+            'with count' => [
+                ['key', 3],
+                ['prefix:key', 3],
+            ],
+        ];
     }
 }

@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 /**
  * @group commands
  * @group realm-string
@@ -53,6 +55,22 @@ class LCS_Test extends PredisCommandTestCase
     public function testParseResponse($actualResponse, $expectedResponse): void
     {
         $this->assertSame($expectedResponse, $this->getCommand()->parseResponse($actualResponse));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -208,6 +226,32 @@ class LCS_Test extends PredisCommandTestCase
                 ['key1', 'value1', 'key2', '2value'],
                 ['key3', 'key4'],
                 '',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with keys only' => [
+                ['key1', 'key2'],
+                ['prefix:key1', 'prefix:key2'],
+            ],
+            'with LEN modifier' => [
+                ['key1', 'key2', true],
+                ['prefix:key1', 'prefix:key2', 'LEN'],
+            ],
+            'with IDX modifier' => [
+                ['key1', 'key2', false, true],
+                ['prefix:key1', 'prefix:key2', 'IDX'],
+            ],
+            'with all modifiers' => [
+                ['key1', 'key2', false, true, 5, true],
+                ['prefix:key1', 'prefix:key2', 'IDX', 'MINMATCHLEN', 5, 'WITHMATCHLEN'],
+            ],
+            'with keys named like modifiers' => [
+                ['IDX', 'LEN', false, true],
+                ['prefix:IDX', 'prefix:LEN', 'IDX'],
             ],
         ];
     }
