@@ -449,8 +449,7 @@ class Pipeline implements ClientContextInterface
      */
     private function onAggregateConnectionFailCallback(AggregateConnectionInterface $connection, Throwable $e)
     {
-        // All nodes received the commands of the failed attempt, so they hold
-        // unread responses that a retry would otherwise mistake for its own.
+        // Other nodes still hold unread responses of the failed attempt.
         $connection->disconnect();
 
         if ($e instanceof ConnectionException) {

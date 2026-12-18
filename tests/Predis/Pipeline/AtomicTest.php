@@ -296,7 +296,6 @@ class AtomicTest extends PredisTestCase
         ]);
         $mockConnection = $this->getMockConnection();
 
-        // MULTI is sent again on every attempt, as a retry runs on a new connection
         $mockConnection
             ->expects($this->exactly(5))
             ->method('executeCommand')
@@ -413,7 +412,6 @@ class AtomicTest extends PredisTestCase
             $pipe->set('key', 'value');
         });
 
-        // The retry runs on a new connection, where MULTI has to be sent again
         $this->assertSame(['MULTI', 'SET', 'disconnect', 'MULTI', 'SET', 'EXEC'], $events);
         $this->assertEquals(['OK'], $responses);
     }

@@ -777,7 +777,6 @@ class PipelineTest extends PredisTestCase
             ->onlyMethods(['getConnectionByCommand', 'disconnect'])
             ->getMock();
 
-        // Disable useClusterSlots to avoid askSlotMap() calls
         $connection->useClusterSlots = false;
 
         $mockStream
@@ -804,7 +803,6 @@ class PipelineTest extends PredisTestCase
             ->method('getConnectionByCommand')
             ->willReturn($streamConnection);
 
-        // All nodes have to drop the unread responses of the failed attempt
         $connection
             ->expects($this->once())
             ->method('disconnect')
@@ -866,7 +864,6 @@ class PipelineTest extends PredisTestCase
             ->method('createStream')
             ->willReturn($mockStream);
 
-        // All nodes have to drop the unread responses of the failed attempt
         $connection
             ->expects($this->once())
             ->method('disconnect')
