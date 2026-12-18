@@ -20,6 +20,7 @@ use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Consumer\AbstractConsumer;
 use Predis\NotSupportedException;
+use Predis\Observability\ObservabilityInstance;
 
 /**
  * PUB/SUB consumer abstraction.
@@ -313,6 +314,10 @@ class Consumer extends AbstractConsumer
 
             case self::MESSAGE:
             case self::SMESSAGE:
+                if ($response[0] === self::MESSAGE) {
+                    self::recordReceivedMessage($response[1]);
+                }
+
                 return (object) [
                     'kind' => $response[0],
                     'channel' => $response[1],
@@ -320,6 +325,8 @@ class Consumer extends AbstractConsumer
                 ];
 
             case self::PMESSAGE:
+                self::recordReceivedMessage($response[2]);
+
                 return (object) [
                     'kind' => $response[0],
                     'pattern' => $response[1],
@@ -337,6 +344,18 @@ class Consumer extends AbstractConsumer
                 throw new ClientException(
                     "Unknown message type '{$response[0]}' received in the PUB/SUB context."
                 );
+        }
+    }
+
+    /**
+     * Reports a received message to the metrics collector.
+     *
+     * @param mixed $channel Channel the message was published to.
+     */
+    protected static function recordReceivedMessage($channel): void
+    {
+        if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->recordPubSubMessage('in', $channel);
         }
     }
 

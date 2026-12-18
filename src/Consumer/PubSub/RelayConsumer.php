@@ -37,6 +37,10 @@ class RelayConsumer extends Consumer
         $command->setRawArguments([
             $command->getArguments(),
             static function ($relay, $channel, $message) use ($callback) {
+                if (!is_null($message)) {
+                    self::recordReceivedMessage($channel);
+                }
+
                 $callback((object) [
                     'kind' => is_null($message) ? self::SUBSCRIBE : self::MESSAGE,
                     'channel' => $channel,
@@ -68,6 +72,10 @@ class RelayConsumer extends Consumer
         $command->setRawArguments([
             $command->getArguments(),
             static function ($relay, $pattern, $channel, $message) use ($callback) {
+                if (!is_null($message)) {
+                    self::recordReceivedMessage($channel);
+                }
+
                 $callback((object) [
                     'kind' => is_null($message) ? self::PSUBSCRIBE : self::PMESSAGE,
                     'pattern' => $pattern,

@@ -181,6 +181,49 @@ class OTelIntegrationTest extends PredisTestCase
     }
 
     /**
+     * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 5.0.0
+     */
+    public function testExportsPubSubAndStreamMetricsThroughCollector(): void
+    {
+        $this->initObservability([MetricGroup::PUBSUB, MetricGroup::STREAMING]);
+
+        $client = $this->createClient();
+
+        $pubsub = $this->createClient(['read_write_timeout' => 2])->pubSubLoop(['subscribe' => 'otel:channel']);
+        $this->assertSame('subscribe', $pubsub->current()->kind);
+
+        $client->publish('otel:channel', 'hello');
+        $this->assertSame('message', $pubsub->current()->kind);
+        $pubsub->stop(true);
+
+        $client->xadd('otel:stream', ['field' => 'value']);
+        $client->xgroup->create('otel:stream', 'otel-group', '0');
+        $this->assertCount(1, $client->xread(null, null, ['otel:stream'], '0'));
+        $this->assertCount(1, $client->xreadgroup('otel-group', 'otel-consumer', null, null, false, 'otel:stream', '>'));
+
+        $this->assertTrue(ObservabilityInstance::getInstance()->forceFlush());
+        $this->scrape('redis_client_pubsub_messages_total', 2);
+        $series = $this->scrape('redis_client_stream_lag_seconds_count', 2, ' 1');
+
+        $message = ['redis_client_pubsub_channel' => 'otel:channel', 'redis_client_pubsub_sharded' => 'false'];
+        $this->assertSeries($series, 'redis_client_pubsub_messages_total', $message + ['redis_client_pubsub_message_direction' => 'out']);
+        $this->assertSeries($series, 'redis_client_pubsub_messages_total', $message + ['redis_client_pubsub_message_direction' => 'in']);
+
+        // One series for XREAD, one for XREADGROUP which also carries the consumer group.
+        $this->assertSeries($series, 'redis_client_stream_lag_seconds_count', [
+            'redis_client_stream_name' => 'otel:stream',
+            'redis_client_stream_consumer_group' => 'otel-group',
+        ]);
+        // The bucket boundaries advised by Predis reach the backend.
+        $this->assertSeries($series, 'redis_client_stream_lag_seconds_bucket', [
+            'redis_client_stream_consumer_group' => 'otel-group',
+            'le' => '0.0001',
+        ]);
+    }
+
+    /**
      * Enables the given metric groups with a provider exporting to the collector.
      */
     private function initObservability(array $groups): void

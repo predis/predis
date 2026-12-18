@@ -54,7 +54,13 @@ $provider = MeterProvider::builder()
 ObservabilityInstance::getInstance()->init(new OTelConfig(
     new MetricsConfig([
         'enabled' => true,
-        'enabled_metric_groups' => [MetricGroup::COMMAND, MetricGroup::RESILIENCY, MetricGroup::CONNECTION_BASIC],
+        'enabled_metric_groups' => [
+            MetricGroup::COMMAND,
+            MetricGroup::RESILIENCY,
+            MetricGroup::CONNECTION_BASIC,
+            MetricGroup::PUBSUB,
+            MetricGroup::STREAMING,
+        ],
     ]),
     $provider
 ));
@@ -85,6 +91,14 @@ do {
     $client->transaction(function ($transaction) {
         $transaction->incr('otel:counter');
     });
+
+    // Counted on redis.client.pubsub.messages, nobody needs to listen.
+    $client->publish('otel:channel', 'hello');
+
+    // The entry is read right after it was added: redis.client.stream.lag stays close to zero.
+    $client->xadd('otel:stream', ['field' => 'value']);
+    $client->xread(null, null, ['otel:stream'], '0');
+    $client->del('otel:stream');
 
     // Closes the connection server-side: the next command fails once, then succeeds on retry
     // and is recorded with redis.client.operation.retry_attempts = 1.

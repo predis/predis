@@ -429,18 +429,26 @@ class Client implements ClientInterface, IteratorAggregate
     {
         $collector = ObservabilityInstance::getInstance()->getCollector();
 
-        if ($collector === null || !$collector->tracksOperation($command->getId())) {
+        if ($collector === null) {
             return $this->sendCommand($command);
         }
 
-        return $collector->measureOperation(
-            $command->getId(),
-            $this->connection,
-            function () use ($command) {
-                return $this->sendCommand($command);
-            },
-            $command
-        );
+        if (!$collector->tracksOperation($command->getId())) {
+            $response = $this->sendCommand($command);
+        } else {
+            $response = $collector->measureOperation(
+                $command->getId(),
+                $this->connection,
+                function () use ($command) {
+                    return $this->sendCommand($command);
+                },
+                $command
+            );
+        }
+
+        $collector->recordCommandResponse($command, $response);
+
+        return $response;
     }
 
     /**
