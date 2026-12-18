@@ -4,6 +4,10 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+### Fixed
+- Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
+- Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
@@ -16,8 +20,6 @@
 - Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
 - Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
 - Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
-- Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
-- Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
 
 ### Security
 - Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
