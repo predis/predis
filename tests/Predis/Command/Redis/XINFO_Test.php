@@ -13,6 +13,7 @@
 namespace Predis\Command\Redis;
 
 use Predis\Command\Argument\Stream\XInfoStreamOptions;
+use Predis\Command\PrefixableCommand;
 
 class XINFO_Test extends PredisCommandTestCase
 {
@@ -82,6 +83,20 @@ class XINFO_Test extends PredisCommandTestCase
         $command->setArguments($arguments);
 
         $this->assertSame($expectedResponse, $command->parseResponse($actualResponse));
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -283,6 +298,32 @@ class XINFO_Test extends PredisCommandTestCase
                 ['STREAM', 'key'],
                 ['length', 1, 'entries-added', 1, 'entries', [['id', ['field', 'value']]]],
                 ['length' => 1, 'entries-added' => 1, 'entries' => [['id' => ['field' => 'value']]]],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'STREAM' => [
+                ['STREAM', 'key'],
+                ['STREAM', 'prefix:key'],
+            ],
+            'STREAM with FULL and COUNT' => [
+                ['STREAM', 'key', (new XInfoStreamOptions())->full(15)],
+                ['STREAM', 'prefix:key', 'FULL', 'COUNT', 15],
+            ],
+            'GROUPS' => [
+                ['GROUPS', 'key'],
+                ['GROUPS', 'prefix:key'],
+            ],
+            'CONSUMERS' => [
+                ['CONSUMERS', 'key', 'group'],
+                ['CONSUMERS', 'prefix:key', 'group'],
+            ],
+            'HELP' => [
+                ['HELP'],
+                ['HELP'],
             ],
         ];
     }

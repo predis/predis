@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 use UnexpectedValueException;
 
@@ -55,6 +56,22 @@ class SUNIONCARD_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -284,6 +301,28 @@ class SUNIONCARD_Test extends PredisCommandTestCase
             'with wrong limit argument' => [
                 [['key1'], false, 'wrong'],
                 'Wrong limit argument type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with keys only' => [
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            'with APPROX' => [
+                [['key1', 'key2'], true],
+                [2, 'prefix:key1', 'prefix:key2', 'APPROX'],
+            ],
+            'with LIMIT' => [
+                [['key1', 'key2'], false, 5],
+                [2, 'prefix:key1', 'prefix:key2', 'LIMIT', 5],
+            ],
+            'with APPROX and LIMIT' => [
+                [['key1', 'key2'], true, 5],
+                [2, 'prefix:key1', 'prefix:key2', 'APPROX', 'LIMIT', 5],
             ],
         ];
     }

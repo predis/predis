@@ -31,6 +31,8 @@ use Predis\Consumer\PubSub\Consumer as PubSubConsumer;
 use Predis\Consumer\PubSub\RelayConsumer as RelayPubSubConsumer;
 use Predis\Consumer\Push\Consumer as PushConsumer;
 use Predis\Monitor\Consumer as MonitorConsumer;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 use Predis\Pipeline\Atomic;
 use Predis\Pipeline\FireAndForget;
 use Predis\Pipeline\Pipeline;
@@ -68,6 +70,13 @@ class Client implements ClientInterface, IteratorAggregate
     private $commands;
 
     /**
+     * Custom attributes added to the metrics recorded for this client, from its "otel_config" option.
+     *
+     * @var array<string, mixed>
+     */
+    private $metricAttributes;
+
+    /**
      * @param mixed $parameters Connection parameters for one or more servers.
      * @param mixed $options    Options to configure some behaviours of the client.
      */
@@ -76,6 +85,7 @@ class Client implements ClientInterface, IteratorAggregate
         $this->options = static::createOptions($options ?? new Options());
         $this->connection = static::createConnection($this->options, $parameters ?? new Parameters());
         $this->commands = $this->options->commands;
+        $this->metricAttributes = OTelConfig::clientAttributes($this->options);
     }
 
     /**
@@ -229,7 +239,21 @@ class Client implements ClientInterface, IteratorAggregate
      */
     public function connect()
     {
-        $this->connection->connect();
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            $this->connection->connect();
+
+            return;
+        }
+
+        $outer = $collector->setClientAttributes($this->metricAttributes);
+
+        try {
+            $this->connection->connect();
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
     }
 
     /**
@@ -313,9 +337,31 @@ class Client implements ClientInterface, IteratorAggregate
         $error = false;
         $commandID = array_shift($arguments);
 
-        $response = $this->connection->executeCommand(
-            new RawCommand($commandID, $arguments)
-        );
+        $command = new RawCommand($commandID, $arguments);
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            $response = $this->connection->executeCommand($command);
+        } else {
+            $outer = $collector->setClientAttributes($this->metricAttributes);
+
+            try {
+                if (!$collector->tracksOperation($command->getId())) {
+                    $response = $this->connection->executeCommand($command);
+                } else {
+                    $response = $collector->measureOperation(
+                        $command->getId(),
+                        $this->connection,
+                        function () use ($command) {
+                            return $this->connection->executeCommand($command);
+                        },
+                        $command
+                    );
+                }
+            } finally {
+                $collector->setClientAttributes($outer);
+            }
+        }
 
         if ($response instanceof ResponseInterface) {
             if ($response instanceof ErrorResponseInterface) {
@@ -413,6 +459,46 @@ class Client implements ClientInterface, IteratorAggregate
      * @throws Throwable
      */
     public function executeCommand(CommandInterface $command)
+    {
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            return $this->sendCommand($command);
+        }
+
+        // What is recorded while the client works carries its custom attributes.
+        $outer = $collector->setClientAttributes($this->metricAttributes);
+
+        try {
+            if (!$collector->tracksOperation($command->getId())) {
+                $response = $this->sendCommand($command);
+            } else {
+                $response = $collector->measureOperation(
+                    $command->getId(),
+                    $this->connection,
+                    function () use ($command) {
+                        return $this->sendCommand($command);
+                    },
+                    $command
+                );
+            }
+
+            $collector->recordCommandResponse($command, $response);
+
+            return $response;
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
+    }
+
+    /**
+     * Sends the command to the server, retrying on failure, and returns its parsed response.
+     *
+     * @param  CommandInterface $command
+     * @return mixed
+     * @throws Throwable
+     */
+    protected function sendCommand(CommandInterface $command)
     {
         $parameters = $this->connection->getParameters();
 

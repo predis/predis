@@ -49,6 +49,21 @@ class ZINTER_Test extends PredisCommandTestCase
         $this->assertSame($expectedArguments, $command->getArguments());
     }
 
+    /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        $command = $this->getCommand();
+        $command->setArguments([['key1', 'key2'], [1, 2], 'min', true]);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame(
+            [2, 'prefix:key1', 'prefix:key2', 'WEIGHTS', 1, 2, 'AGGREGATE', 'MIN', 'WITHSCORES'],
+            $command->getArguments()
+        );
+    }
+
     public function argumentsProvider(): array
     {
         return [

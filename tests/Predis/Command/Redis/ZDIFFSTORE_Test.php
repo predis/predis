@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 class ZDIFFSTORE_Test extends PredisCommandTestCase
 {
     /**
@@ -50,6 +52,22 @@ class ZDIFFSTORE_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -115,6 +133,20 @@ class ZDIFFSTORE_Test extends PredisCommandTestCase
                 [1, 'member1', 2, 'member2', 3, 'member3'],
                 [],
                 0,
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with one key' => [
+                ['destination', ['key1']],
+                ['prefix:destination', 1, 'prefix:key1'],
+            ],
+            'with multiple keys' => [
+                ['destination', ['key1', 'key2', 'key3']],
+                ['prefix:destination', 3, 'prefix:key1', 'prefix:key2', 'prefix:key3'],
             ],
         ];
     }

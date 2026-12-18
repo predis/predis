@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 
 class XAUTOCLAIM_Test extends PredisCommandTestCase
@@ -50,6 +51,20 @@ class XAUTOCLAIM_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -127,6 +142,24 @@ class XAUTOCLAIM_Test extends PredisCommandTestCase
             'with all arguments' => [
                 ['key', 'group', 'consumer', 10000, '0-0', 10, true],
                 ['key', 'group', 'consumer', 10000, '0-0', 'COUNT', 10, 'JUSTID'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with default arguments' => [
+                ['key', 'group', 'consumer', 10, '0-0'],
+                ['prefix:key', 'group', 'consumer', 10, '0-0'],
+            ],
+            'with COUNT' => [
+                ['key', 'group', 'consumer', 10, '0-0', 5],
+                ['prefix:key', 'group', 'consumer', 10, '0-0', 'COUNT', 5],
+            ],
+            'with COUNT and JUSTID' => [
+                ['key', 'group', 'consumer', 10, '0-0', 5, true],
+                ['prefix:key', 'group', 'consumer', 10, '0-0', 'COUNT', 5, 'JUSTID'],
             ],
         ];
     }

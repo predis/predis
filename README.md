@@ -240,6 +240,7 @@ when needed. The client options supported by default in Predis are:
   - `parameters`: list of default connection parameters for aggregate connections.
   - `commands`: specifies a command factory instance to use through the library.
   - `readTimeout`: (cluster only) Timeout between read operations while loop over connections.
+  - `otel_config`: custom attributes added to the [OpenTelemetry metrics](#opentelemetry-metrics) of the client.
 
 Users can also provide custom options with values or callable objects (for lazy initialization) that
 are stored in the options container for later use through the library.
@@ -679,6 +680,154 @@ $retry = new \Predis\Retry\Retry(
 // Update a list of exceptions to catch
 $retry->updateCatchableExceptions([Exception::class]);
 ```
+
+### OpenTelemetry metrics ###
+
+Predis can report client-side metrics using [OpenTelemetry](https://opentelemetry.io/docs/languages/php/).
+Metrics are disabled by default and Predis never exports anything on its own: it only records
+measurements on the meter provider of the OpenTelemetry SDK that your application has configured, the
+SDK and its exporter (for example OTLP) decide where metrics are sent.
+
+This feature requires PHP 8.1 or newer and the optional `open-telemetry/api` package (1.1 or newer):
+
+```shell
+composer require open-telemetry/api
+```
+
+Observability is configured once per process, usually while bootstrapping the application, and
+applies to every client created afterwards. No client-level configuration is needed:
+
+```php
+use Predis\Observability\MetricGroup;
+use Predis\Observability\MetricsConfig;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
+
+ObservabilityInstance::getInstance()->init(new OTelConfig(
+    new MetricsConfig([
+        'enabled' => true,
+        'enabled_metric_groups' => [MetricGroup::CONNECTION_BASIC, MetricGroup::RESILIENCY],
+    ])
+));
+
+$client = new Predis\Client();
+```
+
+By default metrics are recorded on the globally registered meter provider
+(`OpenTelemetry\API\Globals::meterProvider()`). A specific provider can be passed as the second
+argument of `OTelConfig`. The following options are supported by `MetricsConfig`:
+
+| Option                               | Default                          | Description                                              |
+|--------------------------------------|----------------------------------|----------------------------------------------------------|
+| `enabled`                            | `false`                          | Enables metrics.                                         |
+| `enabled_metric_groups`              | `connection-basic`, `resiliency` | Groups of metrics to report, see `MetricGroup`.          |
+| `include_commands`                   | `[]`                             | Only these commands are tracked by command metrics.      |
+| `exclude_commands`                   | `[]`                             | These commands are not tracked by command metrics.       |
+| `hide_pubsub_channel_names`          | `false`                          | Omits channel names from Pub/Sub metrics.                |
+| `hide_stream_names`                  | `false`                          | Omits stream names from stream metrics.                  |
+| `buckets_operation_duration`         | `0.0001` ... `2.5`               | Histogram bucket boundaries, in seconds.                 |
+| `buckets_stream_processing_duration` | `0.0001` ... `10`                | Histogram bucket boundaries, in seconds.                 |
+| `buckets_connection_create_time`     | `0.0001` ... `10`                | Histogram bucket boundaries, in seconds.                 |
+| `custom_attributes`                  | `[]`                             | Attributes added to every metric.                        |
+
+Other aspects of the aggregation, such as using exponential histograms, are configured with the views
+of the OpenTelemetry SDK.
+
+Custom attributes are added to every metric. The `custom_attributes` option of the configuration given
+to `init()` applies to every client. A client can add its own with the `otel_config` client option:
+
+```php
+$client = new Predis\Client($parameters, [
+    'otel_config' => new OTelConfig(new MetricsConfig(['custom_attributes' => ['tenant' => 'a']])),
+]);
+```
+
+Attributes are applied in this order, and for a duplicate name the later one wins: built-in attributes,
+`custom_attributes` of the configuration given to `init()`, `custom_attributes` of the client.
+
+- Only `custom_attributes` is read from the configuration of a client. Metric groups, command filters
+  and every other option come from the configuration given to `init()`.
+- The pipelines, transactions and Pub/Sub loops of a client report its attributes, and so do the
+  connections it opens.
+- Every custom attribute lands on every data point: keep the number of attributes and of their distinct
+  values small.
+
+The `command` group reports `db.client.operation.duration`, a histogram of the time spent executing
+each command as seen by the application, retries and cluster redirects included:
+
+- Pipelines and transactions are reported as a single operation named `PIPELINE` or `MULTI`.
+- Failed operations carry `error.type` and `redis.client.errors.category`, plus `db.response.status_code`
+  with the error prefix returned by the server. `error.type` is the class name of the exception,
+  without its namespace: `ServerException` for any error returned by Redis. Categories are `auth` for authentication and
+  permission errors, `network` for connection and timeout errors, a server still loading its dataset or
+  out of client slots, `server` for any other error returned by Redis or raised by Predis, and `other`
+  for everything else.
+- `redis.client.operation.retry_attempts` is the number of retries performed by Predis. Retries made
+  by Relay are not visible to Predis and are not counted.
+- `db.namespace` is the database selected when connecting, later `SELECT` commands are not tracked.
+- `server.address` and `server.port` are the connection parameters of the node, while
+  `network.peer.address` and `network.peer.port` are the resolved address of the socket. They repeat
+  the connection parameters when that address is not known: with Relay, which does not expose it, and
+  for a connection that could not be opened.
+- With aggregate connections the node attributes are reported only when the node is known: always with
+  replication. With cluster, for commands that got a reply or failed with a connection error, and for
+  transactions. A pipeline on a cluster spans several nodes and reports one only when it fails with a
+  connection error.
+
+The `connection-basic` group reports `db.client.connection.create_time`, a histogram of the time it took
+to open a connection to a Redis node, including the commands sent when connecting (`HELLO`, `AUTH`,
+`SELECT`, `CLIENT SETINFO`). It carries `server.address`, `server.port` and `db.namespace`, which
+identify the node.
+
+The `resiliency` group reports `redis.client.errors`, a counter of the errors met by the client:
+
+- Errors returned to the application have `redis.client.errors.internal` set to `false`. They are counted
+  once per command, pipeline or transaction, whatever the `include_commands` and `exclude_commands` options.
+- Errors handled by Predis have it set to `true`: every failure that is retried, and the `MOVED`, `ASK`
+  and `READONLY` responses followed by cluster connections.
+- `error.type`, `redis.client.errors.category`, `db.response.status_code`, the node attributes and
+  `redis.client.operation.retry_attempts` have the same meaning as for the `command` group. For a retried
+  failure the latter is the number of retries already made when it happened, and stays `0` for retries
+  made outside of a command, pipeline or transaction, such as a Pub/Sub subscription sent again.
+- Error responses inside the result of a pipeline are not counted, nor are those inside the result of a
+  transaction when the `exceptions` option is disabled. Failures retried by Relay or by replication
+  connections without a `retry` configuration are not counted either.
+
+PHP has no background exporter, so metrics leave the process only when the meter provider is flushed
+or shut down, which usually happens once at the end of each request. Long-running processes such as
+queue workers should flush periodically using `ObservabilityInstance::getInstance()->forceFlush()`.
+
+Enabled metrics have a cost, and it depends on how PHP runs. Under PHP-FPM every request builds the SDK
+and exports its metrics, which adds about 1 ms to each request: 3 to 6% of a 20 ms request. In
+long-running processes the cost is 1.5 to 10 microseconds per command. Metrics that are not enabled cost
+nothing. See [OpenTelemetry metrics and performance](specs/otel/performance.md) for the
+benchmark results, where the cost comes from and how to reduce it.
+
+The `pubsub` group reports `redis.client.pubsub.messages`, a counter of the messages published and
+received over Pub/Sub. It is not enabled by default.
+
+- `redis.client.pubsub.message.direction` is `out` for a message published with `PUBLISH` or `SPUBLISH`,
+  and `in` for a message received by a Pub/Sub consumer (`pubSubLoop()`, with Relay too) or by a push
+  notifications consumer (`push()`).
+- `redis.client.pubsub.channel` is the channel the message was published to, also when it was received
+  through a pattern subscription. The `hide_pubsub_channel_names` option leaves it out, which is advised
+  when channel names are generated and would create a series per channel.
+- `redis.client.pubsub.sharded` is `true` for messages published with `SPUBLISH`.
+- Messages published inside a pipeline or a transaction, or with `executeRaw()`, are not counted, nor
+  are publications that returned an error.
+
+The `streaming` group reports `redis.client.stream.lag`, a histogram of the time between the creation
+of a stream entry and the moment `XREAD` or `XREADGROUP` returned it to the application. It is not
+enabled by default.
+
+- The creation time is taken from the entry ID, so the lag is meaningful only for IDs generated by
+  Redis and when the clocks of the server and the application agree. A negative lag is recorded as zero.
+- One measurement is recorded per entry returned. Entries read again from the pending list of a
+  consumer group are measured again, with a lag that grows accordingly.
+- `redis.client.stream.name` is the key of the stream. The `hide_stream_names` option leaves it out.
+- `redis.client.stream.consumer_group` is the consumer group, for `XREADGROUP` only.
+- The bucket boundaries are set with the `buckets_stream_processing_duration` option.
+- Streams read inside a pipeline or a transaction, or with `executeRaw()`, are not measured.
 
 ## Using Relay ##
 

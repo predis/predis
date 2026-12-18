@@ -21,11 +21,13 @@ use Predis\Connection\Resource\StreamFactory;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushNotificationException;
 use Predis\Consumer\Push\PushResponse;
+use Predis\Observability\ObservabilityInstance;
 use Predis\Protocol\Parser\Strategy\Resp2Strategy;
 use Predis\Protocol\Parser\Strategy\Resp3Strategy;
 use Predis\Protocol\Parser\UnexpectedTypeException;
 use Predis\Response\Error;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
+use Predis\Response\ServerException;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 
@@ -52,6 +54,11 @@ class StreamConnection extends AbstractConnection
      * @var StreamFactoryInterface
      */
     protected $streamFactory;
+
+    /**
+     * @var string|null
+     */
+    protected $peerName;
 
     /**
      * @param ParametersInterface         $parameters
@@ -94,6 +101,13 @@ class StreamConnection extends AbstractConnection
             return;
         }
 
+        $this->peerName = null;
+
+        // Read while the socket is open: a failure of the first operation closes it before it is recorded.
+        if (ObservabilityInstance::getInstance()->getCollector()) {
+            $this->getPeerName();
+        }
+
         if ($this->initCommands) {
             $responses = $this->sendPipeline($this->initCommands);
 
@@ -110,6 +124,7 @@ class StreamConnection extends AbstractConnection
         }
 
         $this->replaySessionCommands();
+        $this->onConnected();
     }
 
     /**
@@ -162,6 +177,24 @@ class StreamConnection extends AbstractConnection
         }
 
         return $responses;
+    }
+
+    /**
+     * Returns the address of the server the connection is, or was last, connected to.
+     *
+     * It is the resolved peer of the socket (for example "127.0.0.1:6379"), which may
+     * differ from the host given in the connection parameters.
+     *
+     * @return string|null
+     */
+    public function getPeerName(): ?string
+    {
+        if ($this->peerName === null && $this->isConnected()) {
+            $stream = $this->getResource();
+            $this->peerName = $stream instanceof Stream ? $stream->getPeerName() : null;
+        }
+
+        return $this->peerName;
     }
 
     /**
@@ -391,7 +424,7 @@ class StreamConnection extends AbstractConnection
                 $response = $this->executeCommand($auth);
 
                 if ($response instanceof ErrorResponseInterface) {
-                    $this->onConnectionError("Failed: {$response->getMessage()}");
+                    $this->onConnectionError("Failed: {$response->getMessage()}", 0, new ServerException($response->getMessage()));
                 }
             }
 
@@ -402,7 +435,7 @@ class StreamConnection extends AbstractConnection
             return;
         }
 
-        $this->onConnectionError("Failed: {$error->getMessage()}");
+        $this->onConnectionError("Failed: {$error->getMessage()}", 0, new ServerException($error->getMessage()));
     }
 
     /**

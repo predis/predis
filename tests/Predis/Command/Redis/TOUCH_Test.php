@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 /**
  * @group commands
  * @group realm-server
@@ -78,6 +80,22 @@ class TOUCH_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @requiresRedisVersion >= 3.2.1
      *
      * @group connected
@@ -115,5 +133,19 @@ class TOUCH_Test extends PredisCommandTestCase
         $redis->set('hoge', 'piyo');
         $this->assertSame(1, $redis->touch('foo'));
         $this->assertSame(2, $redis->touch('foo', 'hoge'));
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with multiple keys' => [
+                ['key1', 'key2', 'key3'],
+                ['prefix:key1', 'prefix:key2', 'prefix:key3'],
+            ],
+            'with keys as single array' => [
+                [['key1', 'key2']],
+                ['prefix:key1', 'prefix:key2'],
+            ],
+        ];
     }
 }
