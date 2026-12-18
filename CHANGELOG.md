@@ -1,4 +1,13 @@
-## Changelog
+# Changelog
+
+## Unreleased
+### Changed
+- Added native types to private methods in the connection and cluster layer (#1794)
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
+
+### Fixed
+- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
+- Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
 
 ## Unreleased
 ### Fixed
