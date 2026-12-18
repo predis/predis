@@ -407,6 +407,62 @@ class MultiExecTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testWatchAppliesKeyPrefix(): void
+    {
+        $txCommands = $casCommands = [];
+        $callback = $this->getExecuteCallback(['bar'], $txCommands, $casCommands);
+        $tx = $this->getMockedTransaction($callback, ['cas' => true], ['prefix' => 'prefix:']);
+
+        $tx->execute(static function (MultiExec $tx) {
+            $tx->watch(['foo', 'hoge']);
+            $tx->multi();
+            $tx->get('foo');
+        });
+
+        $this->assertSame(['WATCH'], self::commandsToIDs($casCommands));
+        $this->assertSame(['prefix:foo', 'prefix:hoge'], $casCommands[0]->getArguments());
+        $this->assertSame(['prefix:foo'], $txCommands[1]->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testWatchOptionAppliesKeyPrefix(): void
+    {
+        $txCommands = $casCommands = [];
+        $callback = $this->getExecuteCallback(['bar'], $txCommands, $casCommands);
+        $tx = $this->getMockedTransaction($callback, ['watch' => 'foo'], ['prefix' => 'prefix:']);
+
+        $tx->execute(static function (MultiExec $tx) {
+            $tx->get('foo');
+        });
+
+        $this->assertSame(['prefix:foo'], $casCommands[0]->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testClusterWatchAppliesKeyPrefix(): void
+    {
+        $txCommands = $casCommands = [];
+        $callback = $this->getExecuteCallback(['bar'], $txCommands, $casCommands);
+        $tx = $this->getMockedClusterTransaction($callback, ['cas' => true], ['prefix' => 'prefix:']);
+
+        $tx->execute(static function (MultiExec $tx) {
+            $tx->watch('{a}foo');
+            $tx->multi();
+            $tx->get('{a}foo');
+        });
+
+        $this->assertSame(['WATCH'], self::commandsToIDs($casCommands));
+        $this->assertSame(['prefix:{a}foo'], $casCommands[0]->getArguments());
+        $this->assertSame(['prefix:{a}foo'], $txCommands[1]->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testAutomaticWatchInOptions(): void
     {
         $txCommands = $casCommands = [];
@@ -3182,10 +3238,11 @@ class MultiExecTest extends PredisTestCase
      *
      * @param callable $executeCallback
      * @param array    $txOpts
+     * @param array    $clientOpts
      *
      * @return MultiExec
      */
-    protected function getMockedClusterTransaction($executeCallback, $txOpts = null): MultiExec
+    protected function getMockedClusterTransaction($executeCallback, $txOpts = null, $clientOpts = null): MultiExec
     {
         $cluster = $this->getMockBuilder(ClusterInterface::class)->getMock();
         $cluster
@@ -3205,7 +3262,7 @@ class MultiExecTest extends PredisTestCase
                 return $connection->executeCommand($command);
             });
 
-        return new MultiExec(new Client($cluster), $txOpts ?: []);
+        return new MultiExec(new Client($cluster, $clientOpts ?: []), $txOpts ?: []);
     }
 
     /**
