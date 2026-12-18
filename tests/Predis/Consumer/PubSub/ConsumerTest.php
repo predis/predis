@@ -249,6 +249,22 @@ class ConsumerTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testReadsShardedMessageFromConnection(): void
+    {
+        $connection = $this->createMock(NodeConnectionInterface::class);
+        $connection->expects($this->once())->method('read')->willReturn(['smessage', 'channel:foo', 'hello']);
+
+        $pubsub = new PubSubConsumer(new Client($connection), ['ssubscribe' => 'channel:foo']);
+        $message = $pubsub->current();
+
+        $this->assertSame('smessage', $message->kind);
+        $this->assertSame('channel:foo', $message->channel);
+        $this->assertSame('hello', $message->payload);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testReadsPmessageFromConnection(): void
     {
         $rawmessage = ['pmessage', 'channel:*', 'channel:foo', 'message from channel'];
