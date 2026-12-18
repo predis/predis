@@ -336,17 +336,20 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
                     RawCommand::create('SENTINEL', 'sentinels', $this->service)
                 );
 
+                $sentinelParameters = $sentinel->getParameters();
+                $inheritedParameters = $this->getDiscoveredSentinelParameters($sentinelParameters);
+
                 $this->sentinels = [];
                 $this->sentinelIndex = 0;
                 // NOTE: sentinel server does not return itself, so we add it back.
-                $this->sentinels[] = $sentinel->getParameters()->toArray();
+                $this->sentinels[] = $sentinelParameters->toArray();
 
-                foreach ($payload as $sentinel) {
+                foreach ($payload as $peer) {
                     $this->sentinels[] = [
-                        'host' => $sentinel[3],
-                        'port' => $sentinel[5],
+                        'host' => $peer[3],
+                        'port' => $peer[5],
                         'role' => 'sentinel',
-                    ];
+                    ] + $inheritedParameters;
                 }
             } catch (ConnectionException|StreamInitException $exception) {
                 $this->sentinelConnection = null;
@@ -354,6 +357,35 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
                 goto SENTINEL_QUERY;
             }
         }
+    }
+
+    /**
+     * Returns the parameters inherited by peer sentinels discovered from another sentinel.
+     *
+     * @param ParametersInterface $sentinelParameters Parameters of the queried sentinel.
+     *
+     * @return array
+     */
+    private function getDiscoveredSentinelParameters(ParametersInterface $sentinelParameters): array
+    {
+        $excluded = ['host', 'port', 'path', 'alias', 'role'];
+
+        if ($sentinelParameters->isDisabledRetry()) {
+            $excluded[] = 'retry';
+        }
+
+        $parameters = array_diff_key(
+            $sentinelParameters->toArray(),
+            array_flip($excluded)
+        );
+
+        // Peer sentinels are reached on the host and port reported by the
+        // server, so they cannot share the UNIX domain socket of this sentinel.
+        if (($parameters['scheme'] ?? null) === 'unix') {
+            unset($parameters['scheme']);
+        }
+
+        return $parameters;
     }
 
     /**

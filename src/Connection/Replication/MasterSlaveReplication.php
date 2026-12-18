@@ -483,9 +483,16 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
         $port,
         string $role
     ): array {
+        $nodeParameters = $connection->getParameters();
+        $excluded = ['host', 'port', 'path', 'alias', 'role'];
+
+        if ($nodeParameters->isDisabledRetry()) {
+            $excluded[] = 'retry';
+        }
+
         $parameters = array_diff_key(
-            $connection->getParameters()->toArray(),
-            array_flip(['host', 'port', 'path', 'alias', 'role', 'retry'])
+            $nodeParameters->toArray(),
+            array_flip($excluded)
         );
 
         // Other nodes are reached on the host and port reported by the server,

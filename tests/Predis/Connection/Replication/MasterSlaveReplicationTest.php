@@ -1424,6 +1424,7 @@ repl_backlog_histlen:12978
             $this->assertSame(['verify_peer' => false], $parameters->ssl);
             $this->assertSame('slave', $parameters->role);
             $this->assertNull($parameters->alias);
+            $this->assertTrue($parameters->isDisabledRetry());
         }
     }
 
@@ -1548,6 +1549,42 @@ repl_backlog_histlen:12978
             ['host' => '127.0.0.1', 'port' => '6382', 'role' => 'slave', 'scheme' => 'tcp', 'protocol' => 2, 'password' => 'secret'],
             ['host' => '127.0.0.1', 'port' => '6383', 'role' => 'slave', 'scheme' => 'tcp', 'protocol' => 2, 'password' => 'secret'],
         ], $created);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDiscoveredNodesInheritExplicitRetryParameter(): void
+    {
+        $created = [];
+        $connFactory = $this->getDiscoveryConnectionFactory($created);
+        $retry = new Retry(new ExponentialBackoff(1000, 10000), 2);
+
+        $slave = $this->getMockConnection([
+            'host' => '127.0.0.1',
+            'port' => 6382,
+            'role' => 'slave',
+            'retry' => $retry,
+        ]);
+        $slave
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willReturn($this->getSlaveInfoResponse());
+
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($connFactory);
+        $replication->add($slave);
+
+        $replication->discover();
+
+        $master = $replication->getMaster();
+        $this->assertSame($retry, $master->getParameters()->retry);
+        $this->assertFalse($master->getParameters()->isDisabledRetry());
+
+        foreach ($replication->getSlaves() as $discovered) {
+            $this->assertSame($retry, $discovered->getParameters()->retry);
+            $this->assertFalse($discovered->getParameters()->isDisabledRetry());
+        }
     }
 
     /**

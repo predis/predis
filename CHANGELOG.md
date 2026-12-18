@@ -13,7 +13,7 @@
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
 - Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
 - Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
-- Fixed nodes found by master/slave replication autodiscovery ignoring the scheme, TLS options and credentials of the node they were discovered from (#1809)
+- Fixed nodes found by replication autodiscovery (master/slave and peer sentinels) ignoring the scheme, TLS options and credentials of the node they were discovered from (#1809)
 
 ## Unreleased
 ### Fixed
