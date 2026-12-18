@@ -14,10 +14,16 @@ namespace Predis\Command\Processor;
 
 use PHPUnit\Framework\MockObject\MockObject;
 use Predis\ClientException;
+use Predis\Command\Argument\Geospatial\ByRadius;
+use Predis\Command\Argument\Geospatial\FromMember;
 use Predis\Command\CommandInterface;
+use Predis\Command\PrefixableCommandInterface;
 use Predis\Command\RawCommand;
 use Predis\Command\RedisFactory;
 use PredisTestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use ReflectionClass;
 use stdClass;
 
 class KeyPrefixProcessorTest extends PredisTestCase
@@ -202,6 +208,61 @@ class KeyPrefixProcessorTest extends PredisTestCase
         $processor->process($command);
 
         $this->assertSame($expected, $command->getArguments());
+    }
+
+    /**
+     * Every command that takes keys must implement PrefixableCommandInterface,
+     * otherwise its keys silently bypass the `prefix` option.
+     *
+     * @group disconnected
+     */
+    public function testCommandsWithKeysArePrefixable(): void
+    {
+        $keyless = [
+            'ACL', 'AUTH', 'BGREWRITEAOF', 'BGSAVE', 'CLIENT', 'COMMAND',
+            'CONFIG', 'DBSIZE', 'DISCARD', 'ECHO', 'EXEC', 'FAILOVER', 'FLUSHALL',
+            'FLUSHDB', 'FUNCTION', 'HOTKEYS', 'INFO', 'LASTSAVE', 'MONITOR', 'MULTI',
+            'PING', 'QUIT', 'RANDOMKEY', 'SAVE', 'SCAN', 'SCRIPT', 'SELECT',
+            'SENTINEL', 'SHUTDOWN', 'SLAVEOF', 'SLOWLOG', 'TIME', 'UNWATCH', 'WAITAOF',
+            'FT.CONFIG', 'FT._LIST',
+            'TS.MGET', 'TS.MRANGE', 'TS.MREVRANGE', 'TS.QUERYINDEX', 'TS.QUERYLABELS',
+        ];
+
+        $directory = realpath(__DIR__ . '/../../../../src/Command/Redis');
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory));
+        $missing = [];
+
+        foreach ($files as $file) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+
+            $class = 'Predis\\Command\\Redis\\' . str_replace(
+                [DIRECTORY_SEPARATOR, '.php'],
+                ['\\', ''],
+                substr($file->getPathname(), strlen($directory) + 1)
+            );
+
+            if (!class_exists($class)) {
+                continue;
+            }
+
+            $reflection = new ReflectionClass($class);
+
+            if ($reflection->isAbstract() || !$reflection->implementsInterface(CommandInterface::class)) {
+                continue;
+            }
+
+            $command = $reflection->newInstanceWithoutConstructor();
+
+            if (!$command instanceof PrefixableCommandInterface && !in_array($command->getId(), $keyless, true)) {
+                $missing[] = $command->getId();
+            }
+        }
+
+        sort($missing);
+
+        $this->assertSame([], $missing, 'Commands that take keys must implement PrefixableCommandInterface');
     }
 
     // ******************************************************************** //
@@ -655,6 +716,10 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 ['key1', 'key2', 'key3'],
                 ['prefix:key1', 'prefix:key2', 'prefix:key3'],
             ],
+            ['OBJECT',
+                ['ENCODING', 'key'],
+                ['ENCODING', 'prefix:key'],
+            ],
             /* ---------------- Redis 2.6 ---------------- */
             ['PTTL',
                 ['key', 10],
@@ -745,7 +810,19 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 ['key', '+', '-', 'LIMIT', '0', '10'],
                 ['prefix:key', '+', '-', 'LIMIT', '0', '10'],
             ],
+            ['PUBSUB',
+                ['CHANNELS', 'news:*'],
+                ['CHANNELS', 'prefix:news:*'],
+            ],
+            ['PUBSUB',
+                ['NUMSUB', 'ch1', 'ch2'],
+                ['NUMSUB', 'prefix:ch1', 'prefix:ch2'],
+            ],
             /* ---------------- Redis 3.0 ---------------- */
+            ['CLUSTER',
+                ['KEYSLOT', 'key'],
+                ['KEYSLOT', 'prefix:key'],
+            ],
             ['MIGRATE',
                 ['127.0.0.1', '6379', 'key', '0', '10', 'COPY', 'REPLACE'],
                 ['127.0.0.1', '6379', 'prefix:key', '0', '10', 'COPY', 'REPLACE'],
@@ -811,6 +888,10 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 ['key', 'member', '100', 'km', 'WITHDIST', 'STORE', 'key:store', 'STOREDIST', 'key:storedist'],
                 ['prefix:key', 'member', '100', 'km', 'WITHDIST', 'STORE', 'prefix:key:store', 'STOREDIST', 'prefix:key:storedist'],
             ],
+            ['TOUCH',
+                ['key1', 'key2', 'key3'],
+                ['prefix:key1', 'prefix:key2', 'prefix:key3'],
+            ],
             /* ---------------- Redis 5.0 ---------------- */
             ['XADD',
                 ['key', ['field' => 'value']],
@@ -860,6 +941,27 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 ['key'],
                 ['prefix:key'],
             ],
+            ['BZPOPMIN',
+                [['key1', 'key2'], 10],
+                ['prefix:key1', 'prefix:key2', 10],
+            ],
+            ['BZPOPMAX',
+                [['key1', 'key2'], 10],
+                ['prefix:key1', 'prefix:key2', 10],
+            ],
+            ['XREAD',
+                [2, 20, ['stream', 'stream1'], '0-0', '0-0'],
+                ['COUNT', 2, 'BLOCK', 20, 'STREAMS', 'prefix:stream', 'prefix:stream1', '0-0', '0-0'],
+            ],
+            ['XINFO',
+                ['STREAM', 'key'],
+                ['STREAM', 'prefix:key'],
+            ],
+            /* ---------------- Redis 6.0 ---------------- */
+            ['BITFIELD_RO',
+                ['key'],
+                ['prefix:key'],
+            ],
             /* ---------------- Redis 6.2 ---------------- */
             ['GETDEL',
                 ['key'],
@@ -872,6 +974,38 @@ class KeyPrefixProcessorTest extends PredisTestCase
             ['BLMOVE',
                 ['key:source', 'key:destination', 'left', 'right', 10],
                 ['prefix:key:source', 'prefix:key:destination', 'left', 'right', 10],
+            ],
+            ['COPY',
+                ['source', 'destination'],
+                ['prefix:source', 'prefix:destination'],
+            ],
+            ['GETEX',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['HRANDFIELD',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['ZDIFF',
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            ['ZDIFFSTORE',
+                ['destination', ['key1', 'key2']],
+                ['prefix:destination', 2, 'prefix:key1', 'prefix:key2'],
+            ],
+            ['ZRANGESTORE',
+                ['destination', 'source', 0, -1],
+                ['prefix:destination', 'prefix:source', 0, -1],
+            ],
+            ['GEOSEARCHSTORE',
+                ['destination', 'source', new FromMember('member'), new ByRadius(1, 'km')],
+                ['prefix:destination', 'prefix:source', 'FROMMEMBER', 'member', 'BYRADIUS', 1, 'km'],
+            ],
+            ['XAUTOCLAIM',
+                ['key', 'group', 'consumer', 10, '0-0', 5, true],
+                ['prefix:key', 'group', 'consumer', 10, '0-0', 'COUNT', 5, 'JUSTID'],
             ],
             /* ---------------- Redis 7.0 ---------------- */
             ['EXPIRETIME',
@@ -886,6 +1020,46 @@ class KeyPrefixProcessorTest extends PredisTestCase
                 [10, ['key1', 'key2', 'key3'], 'left', 10],
                 [10, 3, 'prefix:key1', 'prefix:key2', 'prefix:key3', 'LEFT', 'COUNT', 10],
             ],
+            ['LCS',
+                ['key1', 'key2'],
+                ['prefix:key1', 'prefix:key2'],
+            ],
+            ['PEXPIRETIME',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['SORT_RO',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['SINTERCARD',
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            ['ZINTERCARD',
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            ['ZMPOP',
+                [['key1', 'key2'], 'max', 3],
+                [2, 'prefix:key1', 'prefix:key2', 'MAX', 'COUNT', 3],
+            ],
+            ['BZMPOP',
+                [10, ['key1', 'key2'], 'max', 3],
+                [10, 2, 'prefix:key1', 'prefix:key2', 'MAX', 'COUNT', 3],
+            ],
+            ['EVAL_RO',
+                ['return {KEYS[1],KEYS[2],ARGV[1],ARGV[2]}', ['foo', 'hoge'], 'bar', 'piyo'],
+                ['return {KEYS[1],KEYS[2],ARGV[1],ARGV[2]}', 2, 'prefix:foo', 'prefix:hoge', 'bar', 'piyo'],
+            ],
+            ['EVALSHA_RO',
+                ['a42059b356c875f0717db19a51f6aaca9ae659ea', ['foo', 'hoge'], 'bar', 'piyo'],
+                ['a42059b356c875f0717db19a51f6aaca9ae659ea', 2, 'prefix:foo', 'prefix:hoge', 'bar', 'piyo'],
+            ],
+            ['FCALL_RO',
+                ['myfunc', ['foo', 'hoge'], 'bar', 'piyo'],
+                ['myfunc', 2, 'prefix:foo', 'prefix:hoge', 'bar', 'piyo'],
+            ],
             /* ---------------- Redis 7.4 ---------------- */
             ['HEXPIRE',
                 ['key', 10, ['field1', 'field2']],
@@ -894,6 +1068,98 @@ class KeyPrefixProcessorTest extends PredisTestCase
             ['HEXPIRETIME',
                 ['key', ['field1', 'field2']],
                 ['prefix:key', 'FIELDS', 2, 'field1', 'field2'],
+            ],
+            ['HPERSIST',
+                ['key', ['field1', 'field2']],
+                ['prefix:key', 'FIELDS', 2, 'field1', 'field2'],
+            ],
+            /* ---------------- Redis 8.0 ---------------- */
+            ['HGETEX',
+                ['key', ['field1', 'field2']],
+                ['prefix:key', 'FIELDS', 2, 'field1', 'field2'],
+            ],
+            ['HGETDEL',
+                ['key', ['field1', 'field2']],
+                ['prefix:key', 'FIELDS', 2, 'field1', 'field2'],
+            ],
+            ['HSETEX',
+                ['key', ['field1' => 'value1', 'field2' => 'value2']],
+                ['prefix:key', 'FIELDS', 2, 'field1', 'value1', 'field2', 'value2'],
+            ],
+            ['VADD',
+                ['key', [0.1, 0.2, 0.3], 'elem'],
+                ['prefix:key', 'VALUES', 3, 0.1, 0.2, 0.3, 'elem'],
+            ],
+            ['VCARD',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['VDIM',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['VEMB',
+                ['key', 'elem'],
+                ['prefix:key', 'elem'],
+            ],
+            ['VGETATTR',
+                ['key', 'elem'],
+                ['prefix:key', 'elem'],
+            ],
+            ['VINFO',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['VLINKS',
+                ['key', 'elem'],
+                ['prefix:key', 'elem'],
+            ],
+            ['VRANDMEMBER',
+                ['key'],
+                ['prefix:key'],
+            ],
+            ['VREM',
+                ['key', 'elem'],
+                ['prefix:key', 'elem'],
+            ],
+            ['VSETATTR',
+                ['key', 'elem', ['attr' => 'value']],
+                ['prefix:key', 'elem', '{"attr":"value"}'],
+            ],
+            ['VSIM',
+                ['key', [0.1, 0.2, 0.3]],
+                ['prefix:key', 'VALUES', 3, 0.1, 0.2, 0.3],
+            ],
+            /* ---------------- Redis 8.x ---------------- */
+            ['SDIFFCARD',
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            ['SUNIONCARD',
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            /* ---------------- RediSearch ---------------- */
+            ['FTSUGADD',
+                ['key', 'string', 1],
+                ['prefix:key', 'string', 1],
+            ],
+            ['FTSUGDEL',
+                ['key', 'string'],
+                ['prefix:key', 'string'],
+            ],
+            ['FTSUGGET',
+                ['key', 'prefix'],
+                ['prefix:key', 'prefix'],
+            ],
+            ['FTSUGLEN',
+                ['key'],
+                ['prefix:key'],
+            ],
+            /* ---------------- RedisJSON ---------------- */
+            ['JSONDEBUG',
+                ['MEMORY', 'key', '$'],
+                ['MEMORY', 'prefix:key', '$'],
             ],
         ];
     }

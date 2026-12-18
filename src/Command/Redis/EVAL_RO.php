@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\Keys;
 
 /**
@@ -30,5 +30,13 @@ class EVAL_RO extends RedisCommand
     public function getId()
     {
         return 'EVAL_RO';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForNumkeysArguments($prefix, static::$keysArgumentPositionOffset);
     }
 }

@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\Keys;
 
 /**
@@ -36,5 +36,14 @@ class ZDIFFSTORE extends RedisCommand
     public function getId()
     {
         return 'ZDIFFSTORE';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForFirstArgument($prefix);
+        $this->applyPrefixForNumkeysArguments($prefix, static::$keysArgumentPositionOffset);
     }
 }

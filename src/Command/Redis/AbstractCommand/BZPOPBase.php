@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis\AbstractCommand;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\Keys;
 
 abstract class BZPOPBase extends RedisCommand
@@ -48,5 +48,13 @@ abstract class BZPOPBase extends RedisCommand
     public function parseResp3Response($data)
     {
         return $this->parseResponse($data);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixSkippingLastArgument($prefix);
     }
 }

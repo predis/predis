@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\DB;
 use Predis\Command\Traits\Replace;
 
@@ -43,5 +43,13 @@ class COPY extends RedisCommand
         $arguments = $this->getArguments();
 
         $this->setReplace($arguments);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForFirstTwoArguments($prefix);
     }
 }

@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\Count;
 use Predis\Command\Traits\Keys;
 use Predis\Command\Traits\MinMaxModifier;
@@ -84,5 +84,13 @@ class ZMPOP extends RedisCommand
     public function parseResp3Response($data)
     {
         return $this->parseResponse($data);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForNumkeysArguments($prefix, static::$keysArgumentPositionOffset);
     }
 }

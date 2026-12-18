@@ -13,7 +13,7 @@
 namespace Predis\Command\Redis;
 
 use Predis\Command\Argument\ArrayableArgument;
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Redis\Utils\CommandUtility;
 
 class XINFO extends RedisCommand
@@ -124,5 +124,26 @@ class XINFO extends RedisCommand
         }
 
         return $result;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $arguments = $this->getArguments();
+
+        if (count($arguments) < 2) {
+            return;
+        }
+
+        // Only the STREAM, GROUPS and CONSUMERS subcommands take a key (HELP does not).
+        if (!in_array(strtoupper((string) $arguments[0]), ['STREAM', 'GROUPS', 'CONSUMERS'], true)) {
+            return;
+        }
+
+        $arguments[1] = $prefix . $arguments[1];
+
+        $this->setRawArguments($arguments);
     }
 }

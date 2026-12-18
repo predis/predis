@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 class VGETATTR extends RedisCommand
 {
@@ -66,5 +66,13 @@ class VGETATTR extends RedisCommand
     public function parseResp3Response($data)
     {
         return $this->parseResponse($data);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForFirstArgument($prefix);
     }
 }
