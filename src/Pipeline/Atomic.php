@@ -67,9 +67,10 @@ class Atomic extends Pipeline
     {
         $commandFactory = $this->getClient()->getCommandFactory();
         $retry = $connection->getParameters()->retry;
-        $this->executeCommandWithRetry($connection, $commandFactory->create('multi'));
 
-        $retry->callWithRetry(function () use ($connection, $commands) {
+        $retry->callWithRetry(function () use ($connection, $commands, $commandFactory) {
+            // A retry runs on a new connection, where MULTI has to be sent again.
+            $connection->executeCommand($commandFactory->create('multi'));
             $this->queuePipeline($connection, $commands);
         }, static function (Throwable $exception) {
             if ($exception instanceof CommunicationException) {

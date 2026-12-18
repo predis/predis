@@ -28,7 +28,6 @@ use Predis\Observability\OTelConfig;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
 use Predis\Response\ServerException;
-use Predis\TimeoutException;
 use SplQueue;
 use Throwable;
 
@@ -450,6 +449,10 @@ class Pipeline implements ClientContextInterface
      */
     private function onAggregateConnectionFailCallback(AggregateConnectionInterface $connection, Throwable $e)
     {
+        // All nodes received the commands of the failed attempt, so they hold
+        // unread responses that a retry would otherwise mistake for its own.
+        $connection->disconnect();
+
         if ($e instanceof ConnectionException) {
             $nodeConnection = $e->getConnection();
 
@@ -462,14 +465,6 @@ class Pipeline implements ClientContextInterface
                 if ($connection->useClusterSlots) {
                     $connection->askSlotMap();
                 }
-            }
-        }
-
-        if ($e instanceof TimeoutException) {
-            $nodeConnection = $e->getConnection();
-
-            if ($nodeConnection) {
-                $nodeConnection->disconnect();
             }
         }
     }

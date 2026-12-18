@@ -15,11 +15,15 @@ namespace Predis\Pipeline;
 use Exception;
 use Predis\Client;
 use Predis\ClientInterface;
+use Predis\Command\CommandInterface;
 use Predis\Command\Redis\PING;
+use Predis\Command\Redis\SET;
+use Predis\Connection\ConnectionException;
 use Predis\Connection\Parameters;
 use Predis\Response;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
+use Predis\Retry\Strategy\NoBackoff;
 use Predis\TimeoutException;
 use PredisTestCase;
 
@@ -60,7 +64,7 @@ class AtomicTest extends PredisTestCase
             );
 
         $connection
-            ->expects($this->exactly(4))
+            ->expects($this->exactly(3))
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -109,7 +113,7 @@ class AtomicTest extends PredisTestCase
                 $queued
             );
         $connection
-            ->expects($this->exactly(3))
+            ->expects($this->exactly(2))
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -159,7 +163,7 @@ class AtomicTest extends PredisTestCase
                 $error
             );
         $connection
-            ->expects($this->exactly(3))
+            ->expects($this->exactly(2))
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -204,7 +208,7 @@ class AtomicTest extends PredisTestCase
                 new Response\Error('ERR Test error')
             );
         $connection
-            ->expects($this->exactly(3))
+            ->expects($this->exactly(2))
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -252,7 +256,7 @@ class AtomicTest extends PredisTestCase
             );
 
         $connection
-            ->expects($this->exactly(4))
+            ->expects($this->exactly(3))
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -292,14 +296,21 @@ class AtomicTest extends PredisTestCase
         ]);
         $mockConnection = $this->getMockConnection();
 
+        // MULTI is sent again on every attempt, as a retry runs on a new connection
         $mockConnection
-            ->expects($this->exactly(2))
+            ->expects($this->exactly(5))
             ->method('executeCommand')
             ->withConsecutive(
+                [$this->isRedisCommand('MULTI')],
+                [$this->isRedisCommand('MULTI')],
+                [$this->isRedisCommand('MULTI')],
                 [$this->isRedisCommand('MULTI')],
                 [$this->isRedisCommand('EXEC')]
             )
             ->willReturnOnConsecutiveCalls(
+                new Response\Status('OK'),
+                new Response\Status('OK'),
+                new Response\Status('OK'),
                 new Response\Status('OK'),
                 ['PONG', 'PONG', 'PONG']
             );
@@ -331,7 +342,7 @@ class AtomicTest extends PredisTestCase
             ->withAnyParameters();
 
         $mockConnection
-            ->expects($this->exactly(4))
+            ->expects($this->exactly(3))
             ->method('getParameters')
             ->willReturn($parameters);
 
@@ -344,6 +355,67 @@ class AtomicTest extends PredisTestCase
         });
 
         $this->assertEquals(['PONG', 'PONG', 'PONG'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testRetryResendsMultiOnNewConnection(): void
+    {
+        $events = [];
+        $reads = 0;
+        $setCommand = new SET();
+        $setCommand->setArguments(['key', 'value']);
+        $setBuffer = $setCommand->serializeCommand();
+        $parameters = new Parameters([
+            'retry' => new Retry(new NoBackoff(), 1),
+        ]);
+        $mockConnection = $this->getMockConnection();
+
+        $mockConnection
+            ->method('getParameters')
+            ->willReturn($parameters);
+
+        $mockConnection
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) use (&$events) {
+                $events[] = $command->getId();
+
+                return $command->getId() === 'EXEC' ? ['OK'] : new Response\Status('OK');
+            });
+
+        $mockConnection
+            ->method('write')
+            ->willReturnCallback(static function (string $buffer) use (&$events, $setBuffer) {
+                $events[] = $buffer === $setBuffer ? 'SET' : $buffer;
+            });
+
+        $mockConnection
+            ->method('readResponse')
+            ->willReturnCallback(function () use (&$reads, $mockConnection) {
+                if (++$reads === 1) {
+                    throw new ConnectionException($mockConnection, 'Connection failed');
+                }
+
+                return new Response\Status('QUEUED');
+            });
+
+        $mockConnection
+            ->method('disconnect')
+            ->willReturnCallback(static function () use (&$events) {
+                $events[] = 'disconnect';
+            });
+
+        $pipeline = new Atomic(new Client($mockConnection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        });
+
+        // The retry runs on a new connection, where MULTI has to be sent again
+        $this->assertSame(['MULTI', 'SET', 'disconnect', 'MULTI', 'SET', 'EXEC'], $events);
+        $this->assertEquals(['OK'], $responses);
     }
 
     /**
