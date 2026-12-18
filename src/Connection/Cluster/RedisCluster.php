@@ -30,6 +30,7 @@ use Predis\Connection\NodeConnectionInterface;
 use Predis\Connection\ParametersInterface;
 use Predis\Connection\RelayFactory;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\StreamConnection;
 use Predis\NotSupportedException;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Response\Error as ErrorResponse;
@@ -870,6 +871,10 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         while (true) {
             foreach ($this->pool as $connection) {
                 if ($connection->hasDataToRead()) {
+                    if ($deadline !== null && $connection instanceof StreamConnection) {
+                        return $connection->readWithDeadline($deadline);
+                    }
+
                     return $connection->read();
                 }
             }

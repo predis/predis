@@ -500,6 +500,38 @@ class StreamTest extends TestCase
         $stream->read(-1);
     }
 
+    public function testReadDeadlineRequiresACompleteLineAndRestoresBlockingMode(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$writer, $reader] = $pair;
+        $stream = new Stream($reader);
+
+        try {
+            stream_set_timeout($reader, 1);
+            fwrite($writer, 'unfinished record');
+            $start = microtime(true);
+
+            try {
+                $stream->withReadDeadline($start + 0.02, function () use ($stream) {
+                    return $stream->read(-1);
+                });
+                $this->fail('Expected an unfinished line to time out.');
+            } catch (RuntimeException $e) {
+                $this->assertSame(2, $e->getCode());
+                $this->assertLessThan(0.5, microtime(true) - $start);
+            }
+
+            $this->assertTrue($stream->getMetadata('blocked'));
+            fwrite($writer, "next record\n");
+            $this->assertSame("next record\n", $stream->read(-1));
+        } finally {
+            fclose($writer);
+            $stream->close();
+        }
+    }
+
     /**
      * @return void
      */

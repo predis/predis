@@ -2450,9 +2450,10 @@ class RedisClusterTest extends PredisTestCase
      * nodes without opening them and skip connected idle nodes without blocking,
      * reading from the node that actually has a frame ready.
      *
+     * @dataProvider clusterReadTimeoutProvider
      * @group disconnected
      */
-    public function testReadSkipsDisconnectedAndIdleNodesToReadReadyNode(): void
+    public function testReadSkipsDisconnectedAndIdleNodesToReadReadyNode(array $parameters): void
     {
         $idlePair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
         $readyPair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
@@ -2479,7 +2480,7 @@ class RedisClusterTest extends PredisTestCase
 
             fwrite($readyServer, "*3\r\n\$10\r\nssubscribe\r\n\$6\r\nchan:a\r\n:1\r\n");
 
-            $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
+            $cluster = new RedisCluster(new Connection\Factory(), new Parameters($parameters));
             $cluster->add($node1);
             $cluster->add($node2);
             $cluster->add($node3);
@@ -2495,6 +2496,14 @@ class RedisClusterTest extends PredisTestCase
                 }
             }
         }
+    }
+
+    public function clusterReadTimeoutProvider(): array
+    {
+        return [
+            'no deadline' => [[]],
+            'finite deadline' => [['read_write_timeout' => 1]],
+        ];
     }
 
     /**

@@ -47,6 +47,11 @@ class Stream implements StreamInterface
     private $writable;
 
     /**
+     * @var float|null
+     */
+    private $readDeadline;
+
+    /**
      * @param  resource                 $stream
      * @throws InvalidArgumentException if stream is not a valid resource.
      */
@@ -269,6 +274,10 @@ class Stream implements StreamInterface
             return '';
         }
 
+        if ($this->readDeadline !== null) {
+            return $this->readUntilDeadline($length, $this->readDeadline);
+        }
+
         // Suppressed: see the note in write() above.
         if ($length === -1) {
             $string = @fgets($this->stream);
@@ -301,6 +310,67 @@ class Stream implements StreamInterface
         }
 
         return $string;
+    }
+
+    /**
+     * @internal
+     *
+     * @return mixed
+     */
+    public function withReadDeadline(float $deadline, callable $read)
+    {
+        $previous = $this->readDeadline;
+        $this->readDeadline = $previous === null ? $deadline : min($previous, $deadline);
+
+        try {
+            return $read();
+        } finally {
+            $this->readDeadline = $previous;
+        }
+    }
+
+    /**
+     * Socket readiness promises bytes, so a line can need more than one read.
+     */
+    private function readUntilDeadline(int $length, float $deadline): string
+    {
+        $blocked = $this->getMetadata('blocked');
+        if ($blocked && !stream_set_blocking($this->stream, false)) {
+            throw new RuntimeException('Unable to read from stream without blocking', 1);
+        }
+
+        try {
+            $line = '';
+            while (($remaining = $deadline - microtime(true)) > 0) {
+                $chunk = $length === -1 ? @fgets($this->stream) : @fread($this->stream, $length);
+                if (microtime(true) >= $deadline) {
+                    break;
+                }
+                if ($chunk !== false && $chunk !== '') {
+                    if ($length !== -1) {
+                        return $chunk;
+                    }
+                    $line .= $chunk;
+                    if (substr($line, -1) === "\n") {
+                        return $line;
+                    }
+                }
+
+                if ($this->eof()) {
+                    throw new RuntimeException('Connection closed by peer during read', 1);
+                }
+
+                if ($chunk === false || $chunk === '') {
+                    usleep((int) ceil(min($remaining, 0.001) * 1000000));
+                }
+            }
+
+            throw new RuntimeException('Stream has been timed out', 2);
+        } finally {
+            if ($blocked) {
+                stream_set_blocking($this->stream, true);
+            }
+        }
     }
 
     /**

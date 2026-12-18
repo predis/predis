@@ -233,6 +233,24 @@ class StreamConnection extends AbstractConnection
     }
 
     /**
+     * @internal Carries the cluster polling deadline through the complete response.
+     *
+     * @return mixed
+     */
+    public function readWithDeadline(float $deadline)
+    {
+        $stream = $this->getResource();
+
+        if ($stream instanceof Stream) {
+            return $stream->withReadDeadline($deadline, function () {
+                return $this->read();
+            });
+        }
+
+        return $this->read();
+    }
+
+    /**
      * {@inheritdoc}
      * @throws PushNotificationException
      * @throws StreamInitException|CommunicationException
