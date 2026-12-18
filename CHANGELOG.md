@@ -1,28 +1,21 @@
 ## Changelog
-## Unreleased
 
-### Maintenance
-- Added native types to private methods in the connection and cluster layer
-
-## Unreleased
-### Fixed
-- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
-
-## Unreleased
-### Fixed
-- Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
-- Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
-- Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
-- Fixed nodes found by replication autodiscovery (master/slave and peer sentinels) ignoring the scheme, TLS options and credentials of the node they were discovered from (#1809)
-- Fixed string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions when they match a function name, such as `'prefix' => 'time'` (#1808)
-
-## Unreleased
+## v3.8.2 (2026-12-18)
 ### Changed
+- Added native types to private methods in the connection and cluster layer (#1794)
 - Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
 
-## Unreleased
 ### Fixed
+- Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
 - Respect `prefix` for 49 commands that ignored it, including `COPY`, `GETEX`, `LCS`, `SORT_RO`, `XREAD`, `ZRANGESTORE` and the vector set commands (#1802)
+- Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
+- Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
+- Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
+- Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
+
+### Security
+- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
+- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809)
 
 ## v3.8.1 (2026-12-13)
 ### Added
