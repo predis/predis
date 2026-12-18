@@ -434,7 +434,7 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
                     'host' => $parameters['host'],
                     'port' => $parameters['port'],
                     'role' => 'slave',
-                ]);
+                ] + $this->getInheritedNodeParameters($connection->getParameters(), ['role']));
 
                 $this->add($slaveConnection);
             }
@@ -460,7 +460,7 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
             'host' => $replication['master_host'],
             'port' => $replication['master_port'],
             'role' => 'master',
-        ]);
+        ] + $this->getInheritedNodeParameters($connection->getParameters(), ['role']));
 
         $this->add($masterConnection);
 

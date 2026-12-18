@@ -28,7 +28,7 @@ class Prefix implements OptionInterface
      */
     public function filter(OptionsInterface $options, $value)
     {
-        if (is_callable($value)) {
+        if (!is_string($value) && is_callable($value)) {
             $value = call_user_func($value, $options);
         }
 
