@@ -4,6 +4,9 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+### Fixed
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit, and retrying `-READONLY` on the node that sent it (#1810)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
@@ -16,7 +19,6 @@
 - Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
 - Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
 - Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
-- Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit, and retrying `-READONLY` on the node that sent it (#1810)
 
 ### Security
 - Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
