@@ -64,6 +64,12 @@ use Traversable;
  */
 class RedisCluster extends AbstractAggregateConnection implements ClusterInterface, IteratorAggregate, Countable
 {
+    /**
+     * Maximum number of chained -MOVED and -READONLY redirections followed
+     * for a single command.
+     */
+    private const MAX_REDIRECTIONS = 16;
+
     public $useClusterSlots = true;
 
     /**
@@ -76,6 +82,11 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     private $connections;
     private $retryLimit = 5;
     private $retryInterval = 10;
+
+    /**
+     * @var int
+     */
+    private $redirectionDepth = 0;
 
     /**
      * @var bool
@@ -324,6 +335,8 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         }
 
         $this->slotmap->reset();
+        // The slot to connection cache must follow the refreshed slots map.
+        $this->slots = [];
 
         $response = $this->queryClusterNodeForSlotMap($connection);
 
@@ -547,7 +560,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
             $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
         }
 
-        return $this->executeCommand($command);
+        return $this->executeCommandAfterRedirection($command);
     }
 
     /**
@@ -593,7 +606,31 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     {
         $this->applyMovedResponse($details);
 
-        return $this->executeCommand($command);
+        return $this->executeCommandAfterRedirection($command);
+    }
+
+    /**
+     * Executes again a command after a -MOVED or -READONLY response, giving up
+     * once too many redirections have been chained.
+     *
+     * @param CommandInterface $command Command that generated the redirection.
+     *
+     * @return mixed
+     * @throws ClientException
+     */
+    private function executeCommandAfterRedirection(CommandInterface $command)
+    {
+        if ($this->redirectionDepth >= self::MAX_REDIRECTIONS) {
+            throw new ClientException("Too many cluster redirections for '{$command->getId()}'.");
+        }
+
+        ++$this->redirectionDepth;
+
+        try {
+            return $this->executeCommand($command);
+        } finally {
+            --$this->redirectionDepth;
+        }
     }
 
     /**
