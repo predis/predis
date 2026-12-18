@@ -2057,23 +2057,17 @@ class RedisClusterTest extends PredisTestCase
     /**
      * @group disconnected
      */
-    public function testReadonlyResponsesThrowAfterTooManyRedirectionsWhenSlotsMapIsNotAsked(): void
+    public function testReadonlyResponseIsReturnedWhenClusterSlotsAreDisabled(): void
     {
         $command = $this->getCommandFactory()->create('get', ['node:1001']);
-        $calls = 0;
+        $error = new Response\Error("READONLY You can't write against a read only replica.");
 
         $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
         $connection1
-            ->expects($this->any())
+            ->expects($this->once())
             ->method('executeCommand')
             ->with($command)
-            ->willReturnCallback(function () use (&$calls) {
-                if (++$calls > 50) {
-                    throw new RuntimeException('Redirections are not limited.');
-                }
-
-                return new Response\Error("READONLY You can't write against a read only replica.");
-            });
+            ->willReturn($error);
         $connection1
             ->expects($this->never())
             ->method('disconnect');
@@ -2087,6 +2081,46 @@ class RedisClusterTest extends PredisTestCase
 
         $cluster->add($connection1);
 
+        $this->assertSame($error, $cluster->executeCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadonlyResponsesThrowAfterTooManyRedirections(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $commandCalls = 0;
+        $slotsCalls = 0;
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
+        $connection1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->willReturnCallback(function (Command\CommandInterface $executed) use (&$commandCalls, &$slotsCalls) {
+                if ($executed->getId() === 'CLUSTER') {
+                    ++$slotsCalls;
+
+                    return [[0, 16383, ['127.0.0.1', 6379]]];
+                }
+
+                if (++$commandCalls > 50) {
+                    throw new RuntimeException('Redirections are not limited.');
+                }
+
+                return new Response\Error("READONLY You can't write against a read only replica.");
+            });
+        $connection1
+            ->expects($this->exactly(16))
+            ->method('disconnect');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->add($connection1);
+
         try {
             $cluster->executeCommand($command);
             $this->fail('Expected a ClientException.');
@@ -2094,7 +2128,8 @@ class RedisClusterTest extends PredisTestCase
             $this->assertSame("Too many cluster redirections for 'GET'.", $exception->getMessage());
         }
 
-        $this->assertSame(17, $calls);
+        $this->assertSame(17, $commandCalls);
+        $this->assertSame(16, $slotsCalls);
     }
 
     /**
