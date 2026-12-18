@@ -2004,7 +2004,6 @@ class RedisClusterTest extends PredisTestCase
         $slot = (new Cluster\RedisStrategy())->getSlot($command);
         $calls = ['6379' => 0, '6380' => 0];
 
-        // Fails fast instead of recursing until PHP runs out of memory.
         $pingPong = function (string $port, string $target) use (&$calls, $slot) {
             return function () use (&$calls, $port, $target, $slot) {
                 if (++$calls[$port] > 50) {
@@ -2050,7 +2049,6 @@ class RedisClusterTest extends PredisTestCase
                 $this->assertSame("Too many cluster redirections for 'GET'.", $exception->getMessage());
             }
 
-            // The initial attempt plus 16 redirections, alternating between nodes.
             $this->assertSame(17, array_sum($calls));
             $this->assertLessThanOrEqual(1, abs($calls['6379'] - $calls['6380']));
         }
@@ -2110,7 +2108,6 @@ class RedisClusterTest extends PredisTestCase
         $connection1
             ->expects($this->once())
             ->method('disconnect');
-        // A third call would mean the command is sent again to the stale node.
         $connection1
             ->expects($this->exactly(2))
             ->method('executeCommand')

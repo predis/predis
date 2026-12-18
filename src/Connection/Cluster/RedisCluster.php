@@ -335,7 +335,6 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         }
 
         $this->slotmap->reset();
-        // The slot to connection cache must follow the refreshed slots map.
         $this->slots = [];
 
         $response = $this->queryClusterNodeForSlotMap($connection);
