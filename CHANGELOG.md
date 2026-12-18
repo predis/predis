@@ -11,6 +11,8 @@
 ## Unreleased
 ### Fixed
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
+- Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
+- Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
 
 ## Unreleased
 ### Changed
