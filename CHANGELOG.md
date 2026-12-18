@@ -1,15 +1,15 @@
-## Changelog
-## Unreleased
-
-### Maintenance
-- Added native types to private methods in the connection and cluster layer
+# Changelog
 
 ## Unreleased
+### Changed
+- Added native types to private methods in the connection and cluster layer (#1794)
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
+
+### Added
+- Added support for OTel metrics export (#1785)
+
 ### Fixed
 - Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
-
-## Unreleased
-### Fixed
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
 
 ## v3.8.1 (2026-12-13)
