@@ -392,86 +392,14 @@ class SentinelReplicationTest extends PredisTestCase
     }
 
     /**
+     * @dataProvider sentinelPeerParameterInheritanceProvider
      * @group disconnected
      */
-    public function testUpdateSentinelsInheritsParametersFromQueriedSentinel(): void
-    {
-        $retry = new Retry(new ExponentialBackoff(1000, 10000), 2);
-
-        $sentinel1 = $this->getMockSentinelConnection([
-            'scheme' => 'tls',
-            'host' => '127.0.0.1',
-            'port' => 5381,
-            'role' => 'sentinel',
-            'alias' => 'sentinel1',
-            'username' => 'sentinel-user',
-            'password' => 'sentinel-secret',
-            'timeout' => 0.5,
-            'ssl' => ['verify_peer' => false],
-            'retry' => $retry,
-        ]);
-        $sentinel1
-            ->expects($this->once())
-            ->method('executeCommand')
-            ->with($this->isRedisCommand('SENTINEL', ['sentinels', 'svc']))
-            ->willReturn([
-                [
-                    'name', '127.0.0.1:5382',
-                    'ip', '127.0.0.1',
-                    'port', '5382',
-                    'runid', 'a113aa7a0d4870a85bb22b4b605fd26eb93ed40e',
-                    'flags', 'sentinel',
-                ],
-            ]);
-
-        $peerSentinel = $this->getMockSentinelConnection('tls://127.0.0.1:5382?role=sentinel');
-
-        /** @var Connection\FactoryInterface|MockObject */
-        $factory = $this->getMockBuilder(Connection\FactoryInterface::class)->getMock();
-        $factory
-            ->expects($this->once())
-            ->method('create')
-            ->with([
-                'host' => '127.0.0.1',
-                'port' => '5382',
-                'role' => 'sentinel',
-                'scheme' => 'tls',
-                'protocol' => 2,
-                'username' => 'sentinel-user',
-                'password' => 'sentinel-secret',
-                'timeout' => 0.5,
-                'ssl' => ['verify_peer' => false],
-                'retry' => $retry,
-                'database' => null,
-            ])
-            ->willReturn($peerSentinel);
-
-        $replication = $this->getReplicationConnection('svc', [$sentinel1], $factory);
-        $replication->updateSentinels();
-
-        // Force failover past sentinel1 (index 0) to the discovered peer sentinel (index 1).
-        $reflectionConn = new ReflectionProperty($replication, 'sentinelConnection');
-        $reflectionConn->setAccessible(true);
-        $reflectionConn->setValue($replication, null);
-
-        $reflectionIndex = new ReflectionProperty($replication, 'sentinelIndex');
-        $reflectionIndex->setAccessible(true);
-        $reflectionIndex->setValue($replication, 1);
-
-        $this->assertSame($peerSentinel, $replication->getSentinelConnection());
-    }
-
-    /**
-     * @group disconnected
-     */
-    public function testUpdateSentinelsDoesNotInheritUnixSocketOrDefaultRetry(): void
-    {
-        $sentinel1 = $this->getMockSentinelConnection([
-            'scheme' => 'unix',
-            'path' => '/tmp/sentinel.sock',
-            'role' => 'sentinel',
-            'alias' => 'sentinel1',
-        ]);
+    public function testUpdateSentinelsInheritsParametersFromQueriedSentinel(
+        array $sourceParameters,
+        array $expectedPeerParameters
+    ): void {
+        $sentinel1 = $this->getMockSentinelConnection($sourceParameters);
         $sentinel1
             ->expects($this->once())
             ->method('executeCommand')
@@ -493,20 +421,13 @@ class SentinelReplicationTest extends PredisTestCase
         $factory
             ->expects($this->once())
             ->method('create')
-            ->with([
-                'host' => '127.0.0.1',
-                'port' => '5382',
-                'role' => 'sentinel',
-                'protocol' => 2,
-                'database' => null,
-                'password' => null,
-                'timeout' => 0.100,
-            ])
+            ->with($expectedPeerParameters)
             ->willReturn($peerSentinel);
 
         $replication = $this->getReplicationConnection('svc', [$sentinel1], $factory);
         $replication->updateSentinels();
 
+        // Force failover past sentinel1 (index 0) to the discovered peer sentinel (index 1).
         $reflectionConn = new ReflectionProperty($replication, 'sentinelConnection');
         $reflectionConn->setAccessible(true);
         $reflectionConn->setValue($replication, null);
@@ -516,6 +437,58 @@ class SentinelReplicationTest extends PredisTestCase
         $reflectionIndex->setValue($replication, 1);
 
         $this->assertSame($peerSentinel, $replication->getSentinelConnection());
+    }
+
+    public function sentinelPeerParameterInheritanceProvider(): array
+    {
+        $retry = new Retry(new ExponentialBackoff(1000, 10000), 2);
+
+        return [
+            'tls, credentials, timeout and explicit retry' => [
+                [
+                    'scheme' => 'tls',
+                    'host' => '127.0.0.1',
+                    'port' => 5381,
+                    'role' => 'sentinel',
+                    'alias' => 'sentinel1',
+                    'username' => 'sentinel-user',
+                    'password' => 'sentinel-secret',
+                    'timeout' => 0.5,
+                    'ssl' => ['verify_peer' => false],
+                    'retry' => $retry,
+                ],
+                [
+                    'host' => '127.0.0.1',
+                    'port' => '5382',
+                    'role' => 'sentinel',
+                    'scheme' => 'tls',
+                    'protocol' => 2,
+                    'username' => 'sentinel-user',
+                    'password' => 'sentinel-secret',
+                    'timeout' => 0.5,
+                    'ssl' => ['verify_peer' => false],
+                    'retry' => $retry,
+                    'database' => null,
+                ],
+            ],
+            'unix socket strips scheme, path, alias and default retry' => [
+                [
+                    'scheme' => 'unix',
+                    'path' => '/tmp/sentinel.sock',
+                    'role' => 'sentinel',
+                    'alias' => 'sentinel1',
+                ],
+                [
+                    'host' => '127.0.0.1',
+                    'port' => '5382',
+                    'role' => 'sentinel',
+                    'protocol' => 2,
+                    'database' => null,
+                    'password' => null,
+                    'timeout' => 0.100,
+                ],
+            ],
+        ];
     }
 
     /**

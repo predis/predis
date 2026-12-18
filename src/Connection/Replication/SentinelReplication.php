@@ -337,7 +337,7 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
                 );
 
                 $sentinelParameters = $sentinel->getParameters();
-                $inheritedParameters = $this->getDiscoveredSentinelParameters($sentinelParameters);
+                $inheritedParameters = $this->getInheritedNodeParameters($sentinelParameters, ['role']);
 
                 $this->sentinels = [];
                 $this->sentinelIndex = 0;
@@ -357,35 +357,6 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
                 goto SENTINEL_QUERY;
             }
         }
-    }
-
-    /**
-     * Returns the parameters inherited by peer sentinels discovered from another sentinel.
-     *
-     * @param ParametersInterface $sentinelParameters Parameters of the queried sentinel.
-     *
-     * @return array
-     */
-    private function getDiscoveredSentinelParameters(ParametersInterface $sentinelParameters): array
-    {
-        $excluded = ['host', 'port', 'path', 'alias', 'role'];
-
-        if ($sentinelParameters->isDisabledRetry()) {
-            $excluded[] = 'retry';
-        }
-
-        $parameters = array_diff_key(
-            $sentinelParameters->toArray(),
-            array_flip($excluded)
-        );
-
-        // Peer sentinels are reached on the host and port reported by the
-        // server, so they cannot share the UNIX domain socket of this sentinel.
-        if (($parameters['scheme'] ?? null) === 'unix') {
-            unset($parameters['scheme']);
-        }
-
-        return $parameters;
     }
 
     /**
