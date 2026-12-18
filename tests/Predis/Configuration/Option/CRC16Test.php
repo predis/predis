@@ -124,4 +124,20 @@ class CRC16Test extends PredisTestCase
 
         $option->filter($options, 'unknown');
     }
+
+    /**
+     * @group disconnected
+     */
+    public function testDoesNotCallStringNamingFunction(): void
+    {
+        $this->expectException('InvalidArgumentException');
+        $this->expectExceptionMessage('String value for the crc16 option must be either `predis`');
+
+        $option = new CRC16();
+
+        /** @var OptionsInterface */
+        $options = $this->getMockBuilder('Predis\Configuration\OptionsInterface')->getMock();
+
+        $option->filter($options, 'time');
+    }
 }
