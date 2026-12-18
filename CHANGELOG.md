@@ -4,6 +4,7 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
 - Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)

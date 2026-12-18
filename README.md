@@ -145,9 +145,9 @@ $client = new Predis\Client([
 
 // ACL user must exist and match the certificate Subject CN (example: CN=CN_NAME).
 // Enable the user and grant permissions as needed:
-$client->acl->setUser('CN_NAME', 'on', '>clientpass', 'allcommands', 'allkeys')
+$client->acl->setUser('CN_NAME', 'on', '>clientpass', 'allcommands', 'allkeys');
 
-echo $client->acl->whoami() // CN_NAME
+echo $client->acl->whoami(); // CN_NAME
 ```
 
 The actual list of supported connection parameters can vary depending on each connection backend so
