@@ -9,6 +9,10 @@
 - Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
 
+## Unreleased
+### Fixed
+- Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
+
 ## v3.8.1 (2026-12-13)
 ### Added
 - Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
