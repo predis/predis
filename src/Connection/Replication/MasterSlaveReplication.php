@@ -430,11 +430,9 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
             $parameters = null;
 
             if (strpos($k, 'slave') === 0 && preg_match('/ip=(?P<host>.*),port=(?P<port>\d+)/', $v, $parameters)) {
-                $slaveConnection = $connectionFactory->create([
-                    'host' => $parameters['host'],
-                    'port' => $parameters['port'],
-                    'role' => 'slave',
-                ]);
+                $slaveConnection = $connectionFactory->create(
+                    $this->getDiscoveredNodeParameters($connection, $parameters['host'], $parameters['port'], 'slave')
+                );
 
                 $this->add($slaveConnection);
             }
@@ -456,15 +454,51 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
             throw new ClientException("Role mismatch (expected slave, got master) [$connection]");
         }
 
-        $masterConnection = $connectionFactory->create([
-            'host' => $replication['master_host'],
-            'port' => $replication['master_port'],
-            'role' => 'master',
-        ]);
+        $masterConnection = $connectionFactory->create(
+            $this->getDiscoveredNodeParameters($connection, $replication['master_host'], $replication['master_port'], 'master')
+        );
 
         $this->add($masterConnection);
 
         $this->discoverFromMaster($masterConnection, $connectionFactory);
+    }
+
+    /**
+     * Returns the parameters for a node found through autodiscovery.
+     *
+     * Parameters such as the scheme, credentials or TLS options are copied
+     * from the node it was discovered from, so the new node is set up the same
+     * way instead of falling back to the defaults.
+     *
+     * @param NodeConnectionInterface $connection Connection to the node queried for discovery.
+     * @param string                  $host       Host of the discovered node.
+     * @param string|int              $port       Port of the discovered node.
+     * @param string                  $role       Role of the discovered node.
+     *
+     * @return array
+     */
+    private function getDiscoveredNodeParameters(
+        NodeConnectionInterface $connection,
+        $host,
+        $port,
+        string $role
+    ): array {
+        $parameters = array_diff_key(
+            $connection->getParameters()->toArray(),
+            array_flip(['host', 'port', 'path', 'alias', 'role', 'retry'])
+        );
+
+        // Other nodes are reached on the host and port reported by the server,
+        // so they cannot share the UNIX domain socket of the queried node.
+        if (($parameters['scheme'] ?? null) === 'unix') {
+            unset($parameters['scheme']);
+        }
+
+        return [
+            'host' => $host,
+            'port' => $port,
+            'role' => $role,
+        ] + $parameters;
     }
 
     /**

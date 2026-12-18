@@ -1144,6 +1144,8 @@ repl_backlog_histlen:12978
                         'host' => '127.0.0.1',
                         'port' => '6381',
                         'role' => 'master',
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ],
 
@@ -1153,6 +1155,8 @@ repl_backlog_histlen:12978
                         'host' => '127.0.0.1',
                         'port' => '6382',
                         'role' => 'slave',
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ],
 
@@ -1162,6 +1166,8 @@ repl_backlog_histlen:12978
                         'host' => '127.0.0.1',
                         'port' => '6383',
                         'role' => 'slave',
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ]
             )
@@ -1252,6 +1258,8 @@ repl_backlog_histlen:12978
                         'host' => '127.0.0.1',
                         'port' => '6381',
                         'role' => 'master',
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ],
 
@@ -1261,6 +1269,8 @@ repl_backlog_histlen:12978
                         'host' => '127.0.0.1',
                         'port' => '6382',
                         'role' => 'slave',
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ],
 
@@ -1270,6 +1280,8 @@ repl_backlog_histlen:12978
                         'host' => '127.0.0.1',
                         'port' => '6383',
                         'role' => 'slave',
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ]
             )
@@ -1352,6 +1364,195 @@ repl_backlog_histlen:12978
     /**
      * @group disconnected
      */
+    public function testDiscoveredSlavesInheritParametersOfMaster(): void
+    {
+        $created = [];
+        $connFactory = $this->getDiscoveryConnectionFactory($created);
+
+        $master = $this->getMockConnection([
+            'scheme' => 'tls',
+            'host' => '127.0.0.1',
+            'port' => 6381,
+            'role' => 'master',
+            'alias' => 'primary',
+            'password' => 'secret',
+            'database' => 2,
+            'ssl' => ['verify_peer' => false],
+        ]);
+        $master
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willReturn($this->getMasterInfoResponse());
+
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($connFactory);
+        $replication->add($master);
+
+        $replication->discover();
+
+        $this->assertEquals([
+            [
+                'host' => '127.0.0.1',
+                'port' => '6382',
+                'role' => 'slave',
+                'scheme' => 'tls',
+                'protocol' => 2,
+                'password' => 'secret',
+                'database' => 2,
+                'ssl' => ['verify_peer' => false],
+            ],
+            [
+                'host' => '127.0.0.1',
+                'port' => '6383',
+                'role' => 'slave',
+                'scheme' => 'tls',
+                'protocol' => 2,
+                'password' => 'secret',
+                'database' => 2,
+                'ssl' => ['verify_peer' => false],
+            ],
+        ], $created);
+
+        $this->assertCount(2, $slaves = $replication->getSlaves());
+
+        foreach ($slaves as $slave) {
+            $parameters = $slave->getParameters();
+
+            $this->assertSame('tls', $parameters->scheme);
+            $this->assertSame('secret', $parameters->password);
+            $this->assertSame(2, $parameters->database);
+            $this->assertSame(['verify_peer' => false], $parameters->ssl);
+            $this->assertSame('slave', $parameters->role);
+            $this->assertNull($parameters->alias);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDiscoveredMasterAndSlavesInheritParametersOfSlave(): void
+    {
+        $created = [];
+        $connFactory = $this->getDiscoveryConnectionFactory($created);
+
+        $slave = $this->getMockConnection([
+            'scheme' => 'tls',
+            'host' => '127.0.0.1',
+            'port' => 6382,
+            'role' => 'slave',
+            'alias' => 'replica',
+            'password' => 'secret',
+            'database' => 2,
+            'ssl' => ['verify_peer' => false],
+        ]);
+        $slave
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willReturn($this->getSlaveInfoResponse());
+
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($connFactory);
+        $replication->add($slave);
+
+        $replication->discover();
+
+        $inherited = [
+            'scheme' => 'tls',
+            'protocol' => 2,
+            'password' => 'secret',
+            'database' => 2,
+            'ssl' => ['verify_peer' => false],
+        ];
+
+        $this->assertEquals([
+            ['host' => '127.0.0.1', 'port' => '6381', 'role' => 'master'] + $inherited,
+            ['host' => '127.0.0.1', 'port' => '6382', 'role' => 'slave'] + $inherited,
+            ['host' => '127.0.0.1', 'port' => '6383', 'role' => 'slave'] + $inherited,
+        ], $created);
+
+        $master = $replication->getMaster();
+
+        $this->assertSame('tls', $master->getParameters()->scheme);
+        $this->assertSame('secret', $master->getParameters()->password);
+        $this->assertSame(['verify_peer' => false], $master->getParameters()->ssl);
+        $this->assertSame('master', $master->getParameters()->role);
+        $this->assertNull($master->getParameters()->alias);
+
+        $this->assertCount(2, $slaves = $replication->getSlaves());
+
+        foreach ($slaves as $discovered) {
+            $this->assertSame('tls', $discovered->getParameters()->scheme);
+            $this->assertSame('secret', $discovered->getParameters()->password);
+            $this->assertSame(['verify_peer' => false], $discovered->getParameters()->ssl);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDiscoveredSlavesDoNotInheritUnixSocketOfMaster(): void
+    {
+        $created = [];
+        $connFactory = $this->getDiscoveryConnectionFactory($created);
+
+        $master = $this->getMockConnection([
+            'scheme' => 'unix',
+            'path' => '/tmp/redis.sock',
+            'role' => 'master',
+            'password' => 'secret',
+        ]);
+        $master
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willReturn($this->getMasterInfoResponse());
+
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($connFactory);
+        $replication->add($master);
+
+        $replication->discover();
+
+        $this->assertEquals([
+            ['host' => '127.0.0.1', 'port' => '6382', 'role' => 'slave', 'protocol' => 2, 'password' => 'secret'],
+            ['host' => '127.0.0.1', 'port' => '6383', 'role' => 'slave', 'protocol' => 2, 'password' => 'secret'],
+        ], $created);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDiscoveredMasterAndSlavesDoNotInheritUnixSocketOfSlave(): void
+    {
+        $created = [];
+        $connFactory = $this->getDiscoveryConnectionFactory($created);
+
+        $slave = $this->getMockConnection([
+            'scheme' => 'unix',
+            'path' => '/tmp/redis.sock',
+            'role' => 'slave',
+            'password' => 'secret',
+        ]);
+        $slave
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willReturn($this->getSlaveInfoResponse());
+
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($connFactory);
+        $replication->add($slave);
+
+        $replication->discover();
+
+        $this->assertEquals([
+            ['host' => '127.0.0.1', 'port' => '6381', 'role' => 'master', 'protocol' => 2, 'password' => 'secret'],
+            ['host' => '127.0.0.1', 'port' => '6382', 'role' => 'slave', 'scheme' => 'tcp', 'protocol' => 2, 'password' => 'secret'],
+            ['host' => '127.0.0.1', 'port' => '6383', 'role' => 'slave', 'scheme' => 'tcp', 'protocol' => 2, 'password' => 'secret'],
+        ], $created);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testAutomaticDiscoveryRequiresConnectionFactory(): void
     {
         $this->expectException('Predis\ClientException');
@@ -1387,6 +1588,8 @@ repl_backlog_histlen:12978
                 'host' => '127.0.0.1',
                 'port' => '6382',
                 'role' => 'slave',
+                'scheme' => 'tcp',
+                'protocol' => 2,
             ])
             ->willReturn($slave1);
 
@@ -1629,6 +1832,61 @@ repl_backlog_histlen:12978
             'OK',
             $replication->executeCommand(Command\RawCommand::create('SET', 1001))
         );
+    }
+
+    /**
+     * Returns a connection factory that records the parameters it is given.
+     *
+     * The connections it creates report the parameters they were created with
+     * and answer INFO REPLICATION as a master with two slaves if their role is
+     * master.
+     *
+     * @param array $created Receives the parameters of every created connection.
+     */
+    private function getDiscoveryConnectionFactory(array &$created): Connection\FactoryInterface
+    {
+        /** @var Connection\FactoryInterface|MockObject */
+        $connFactory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $connFactory
+            ->method('create')
+            ->willReturnCallback(function (array $parameters) use (&$created) {
+                $created[] = $parameters;
+                $connection = $this->getMockConnection($parameters);
+
+                if ($parameters['role'] === 'master') {
+                    $connection
+                        ->method('executeCommand')
+                        ->willReturn($this->getMasterInfoResponse());
+                }
+
+                return $connection;
+            });
+
+        return $connFactory;
+    }
+
+    private function getMasterInfoResponse(): string
+    {
+        return '
+# Replication
+role:master
+connected_slaves:2
+slave0:ip=127.0.0.1,port=6382,state=online,offset=12979,lag=0
+slave1:ip=127.0.0.1,port=6383,state=online,offset=12979,lag=1
+master_repl_offset:12979
+';
+    }
+
+    private function getSlaveInfoResponse(): string
+    {
+        return '
+# Replication
+role:slave
+master_host:127.0.0.1
+master_port:6381
+master_link_status:up
+connected_slaves:0
+';
     }
 
     public function connectionsProvider(): array
