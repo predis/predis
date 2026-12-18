@@ -58,9 +58,9 @@ class Consumer extends AbstractConsumer
         if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
             // The channel the message was published to follows the pattern in a "pmessage".
             if ($response[0] === 'message' && isset($response[1])) {
-                $collector->recordPubSubMessage('in', $response[1]);
+                $collector->recordPubSubMessage('in', $response[1], false, $this->getMetricAttributes());
             } elseif ($response[0] === 'pmessage' && isset($response[2])) {
-                $collector->recordPubSubMessage('in', $response[2]);
+                $collector->recordPubSubMessage('in', $response[2], false, $this->getMetricAttributes());
             }
         }
 

@@ -240,6 +240,7 @@ when needed. The client options supported by default in Predis are:
   - `parameters`: list of default connection parameters for aggregate connections.
   - `commands`: specifies a command factory instance to use through the library.
   - `readTimeout`: (cluster only) Timeout between read operations while loop over connections.
+  - `otel_config`: custom attributes added to the [OpenTelemetry metrics](#opentelemetry-metrics) of the client.
 
 Users can also provide custom options with values or callable objects (for lazy initialization) that
 are stored in the options container for later use through the library.
@@ -731,6 +732,25 @@ argument of `OTelConfig`. The following options are supported by `MetricsConfig`
 
 Other aspects of the aggregation, such as using exponential histograms, are configured with the views
 of the OpenTelemetry SDK.
+
+Custom attributes are added to every metric. The `custom_attributes` option of the configuration given
+to `init()` applies to every client. A client can add its own with the `otel_config` client option:
+
+```php
+$client = new Predis\Client($parameters, [
+    'otel_config' => new OTelConfig(new MetricsConfig(['custom_attributes' => ['tenant' => 'a']])),
+]);
+```
+
+Attributes are applied in this order, and for a duplicate name the later one wins: built-in attributes,
+`custom_attributes` of the configuration given to `init()`, `custom_attributes` of the client.
+
+- Only `custom_attributes` is read from the configuration of a client. Metric groups, command filters
+  and every other option come from the configuration given to `init()`.
+- The pipelines, transactions and Pub/Sub loops of a client report its attributes, and so do the
+  connections it opens.
+- Every custom attribute lands on every data point: keep the number of attributes and of their distinct
+  values small.
 
 The `command` group reports `db.client.operation.duration`, a histogram of the time spent executing
 each command as seen by the application, retries and cluster redirects included:

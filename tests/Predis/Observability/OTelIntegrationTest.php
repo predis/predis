@@ -182,6 +182,74 @@ class OTelIntegrationTest extends PredisTestCase
 
     /**
      * @group connected
+     */
+    public function testExportsCustomAttributesOfClientThroughCollector(): void
+    {
+        $this->initObservability([MetricGroup::COMMAND, MetricGroup::RESILIENCY, MetricGroup::CONNECTION_BASIC]);
+
+        $identifiedAs = static function (string $id): array {
+            return ['otel_config' => new OTelConfig(new MetricsConfig(['custom_attributes' => ['client.id' => $id]]))];
+        };
+
+        // Three clients in one process: two with their own identifier, one without.
+        $orders = $this->createClient(null, $identifiedAs('orders'));
+        $billing = $this->createClient(null, $identifiedAs('billing'));
+        $plain = $this->createClient();
+
+        $orders->set('otel:string', 'bar');
+        $billing->get('otel:string');
+        $plain->echo('hello');
+
+        $orders->pipeline(function ($pipeline) {
+            $pipeline->incr('otel:counter');
+        });
+
+        $billing->transaction(function ($transaction) {
+            $transaction->incr('otel:counter');
+        });
+
+        try {
+            $billing->lpush('otel:string', 'x');
+            $this->fail('LPUSH on a string key should fail');
+        } catch (ServerException $exception) {
+            // Counted as an error of the billing client.
+        }
+
+        $this->assertTrue(ObservabilityInstance::getInstance()->forceFlush());
+
+        $duration = 'db_client_operation_duration_seconds_count';
+        $series = $this->scrape($duration, 9);
+
+        // Each operation is exported under the identifier of the client that ran it.
+        $this->assertSeries($series, $duration, ['db_operation_name' => 'SET', 'client_id' => 'orders']);
+        $this->assertSeries($series, $duration, ['db_operation_name' => 'PIPELINE', 'client_id' => 'orders']);
+        $this->assertSeries($series, $duration, ['db_operation_name' => 'GET', 'client_id' => 'billing']);
+        $this->assertSeries($series, $duration, ['db_operation_name' => 'MULTI', 'client_id' => 'billing']);
+        $this->assertSeries($series, $duration, ['db_operation_name' => 'LPUSH', 'client_id' => 'billing']);
+
+        // The same command run by two clients gives two series, and none is mixed up.
+        $this->assertSeries($series, $duration, ['db_operation_name' => 'FLUSHDB', 'client_id' => 'orders']);
+        $this->assertSeries($series, $duration, ['db_operation_name' => 'FLUSHDB', 'client_id' => 'billing']);
+        $this->assertCount(0, $this->seriesMatching($series, $duration, ['db_operation_name' => 'SET', 'client_id' => 'billing']));
+        $this->assertCount(0, $this->seriesMatching($series, $duration, ['db_operation_name' => 'GET', 'client_id' => 'orders']));
+
+        // The client without an identifier exports no such label.
+        $echo = $this->seriesMatching($series, $duration, ['db_operation_name' => 'ECHO']);
+        $this->assertCount(1, $echo);
+        $this->assertStringNotContainsString('client_id=', current($echo));
+
+        // Errors and new connections carry the identifier too.
+        $this->assertSeries($series, 'redis_client_errors_total', ['db_response_status_code' => 'WRONGTYPE', 'client_id' => 'billing']);
+        $this->assertCount(0, $this->seriesMatching($series, 'redis_client_errors_total', ['client_id' => 'orders']));
+
+        $created = 'db_client_connection_create_time_seconds_count';
+        $this->assertSeries($series, $created, ['client_id' => 'orders']);
+        $this->assertSeries($series, $created, ['client_id' => 'billing']);
+        $this->assertCount(3, $this->seriesMatching($series, $created, []));
+    }
+
+    /**
+     * @group connected
      * @group relay-incompatible
      * @requiresRedisVersion >= 5.0.0
      */
@@ -282,7 +350,21 @@ class OTelIntegrationTest extends PredisTestCase
      */
     private function assertSeries(array $series, string $name, array $labels): void
     {
-        $matches = array_filter($series, function (string $line) use ($name, $labels) {
+        $matches = $this->seriesMatching($series, $name, $labels);
+
+        $this->assertCount(1, $matches, "$name " . json_encode($labels) . " not found in:\n" . implode("\n", $series));
+    }
+
+    /**
+     * Returns the series that have the given name and labels.
+     *
+     * @param  string[]              $series
+     * @param  array<string, string> $labels
+     * @return string[]
+     */
+    private function seriesMatching(array $series, string $name, array $labels): array
+    {
+        return array_filter($series, function (string $line) use ($name, $labels) {
             if (strpos($line, $name . '{') !== 0) {
                 return false;
             }
@@ -295,7 +377,5 @@ class OTelIntegrationTest extends PredisTestCase
 
             return true;
         });
-
-        $this->assertCount(1, $matches, "$name " . json_encode($labels) . " not found in:\n" . implode("\n", $series));
     }
 }

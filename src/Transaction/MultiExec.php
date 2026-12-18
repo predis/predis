@@ -21,6 +21,7 @@ use Predis\CommunicationException;
 use Predis\Connection\AggregateConnectionInterface;
 use Predis\NotSupportedException;
 use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 use Predis\Protocol\ProtocolException;
 use Predis\Response\Error;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
@@ -62,6 +63,22 @@ class MultiExec implements ClientContextInterface
      * @var StrategyInterface
      */
     protected $connectionStrategy;
+
+    /**
+     * @var array<string, mixed>|null
+     */
+    private $metricAttributes;
+
+    /**
+     * Returns the custom metric attributes of the client, read once.
+     *
+     * @return array<string, mixed>
+     */
+    private function getMetricAttributes(): array
+    {
+        return $this->metricAttributes
+            ?? $this->metricAttributes = OTelConfig::clientAttributes($this->client->getOptions());
+    }
 
     /**
      * @param  ClientInterface       $client  Client instance used by the transaction.
@@ -245,9 +262,39 @@ class MultiExec implements ClientContextInterface
         }
 
         // With the fluent interface MULTI and the queued commands are sent before execute().
-        return $collector->countErrors($this->client->getConnection(), function () use ($command) {
-            return $this->queueCommand($command);
-        });
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            return $collector->countErrors($this->client->getConnection(), function () use ($command) {
+                return $this->queueCommand($command);
+            });
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
+    }
+
+    /**
+     * Runs the callback as the client of the transaction, so that what is recorded meanwhile
+     * carries its custom attributes.
+     *
+     * @param  callable $callback
+     * @return mixed
+     */
+    private function asClient(callable $callback)
+    {
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            return $callback();
+        }
+
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            return $callback();
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
     }
 
     /**
@@ -307,7 +354,9 @@ class MultiExec implements ClientContextInterface
             throw new ClientException('Sending WATCH after MULTI is not allowed.');
         }
 
-        $response = $this->connectionStrategy->watch(is_array($keys) ? $keys : [$keys]);
+        $response = $this->asClient(function () use ($keys) {
+            return $this->connectionStrategy->watch(is_array($keys) ? $keys : [$keys]);
+        });
         $this->state->flag(MultiExecState::WATCH);
 
         return $response;
@@ -322,12 +371,14 @@ class MultiExec implements ClientContextInterface
      */
     public function multi()
     {
-        $this->initialize();
+        $this->asClient(function () {
+            $this->initialize();
 
-        if ($this->state->isCAS()) {
-            $this->connectionStrategy->multi();
-            $this->state->unflag(MultiExecState::CAS);
-        }
+            if ($this->state->isCAS()) {
+                $this->connectionStrategy->multi();
+                $this->state->unflag(MultiExecState::CAS);
+            }
+        });
 
         return $this;
     }
@@ -355,7 +406,9 @@ class MultiExec implements ClientContextInterface
         if ($this->state->isInitialized() && !$this->state->isCAS()) {
             $this->__call('UNWATCH', []);
         } else {
-            $this->connectionStrategy->unwatch();
+            $this->asClient(function () {
+                $this->connectionStrategy->unwatch();
+            });
         }
 
         return $this;
@@ -371,24 +424,26 @@ class MultiExec implements ClientContextInterface
     {
         $this->state->unflag(MultiExecState::ABORTED);
 
-        if ($this->state->isInitialized()) {
-            try {
-                if ($this->state->isCAS()) {
-                    $this->connectionStrategy->unwatch();
-                } else {
-                    $this->connectionStrategy->discard();
+        $this->asClient(function () {
+            if ($this->state->isInitialized()) {
+                try {
+                    if ($this->state->isCAS()) {
+                        $this->connectionStrategy->unwatch();
+                    } else {
+                        $this->connectionStrategy->discard();
+                    }
+                } finally {
+                    $this->reset();
+                    $this->state->flag(MultiExecState::DISCARDED);
                 }
-            } finally {
-                $this->reset();
-                $this->state->flag(MultiExecState::DISCARDED);
+            } elseif ($this->state->isWatching()) {
+                try {
+                    $this->connectionStrategy->unwatch();
+                } finally {
+                    $this->reset();
+                }
             }
-        } elseif ($this->state->isWatching()) {
-            try {
-                $this->connectionStrategy->unwatch();
-            } finally {
-                $this->reset();
-            }
-        }
+        });
 
         return $this;
     }
@@ -454,13 +509,20 @@ class MultiExec implements ClientContextInterface
     {
         $collector = ObservabilityInstance::getInstance()->getCollector();
 
-        if ($collector === null || !$collector->tracksOperation('MULTI')) {
+        if ($collector === null) {
             return $this->executeTransaction($callable);
         }
 
-        $this->measured = true;
+        // What is recorded while the transaction runs carries the custom attributes of its client.
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
 
         try {
+            if (!$collector->tracksOperation('MULTI')) {
+                return $this->executeTransaction($callable);
+            }
+
+            $this->measured = true;
+
             return $collector->measureOperation(
                 'MULTI',
                 $this->client->getConnection(),
@@ -470,6 +532,7 @@ class MultiExec implements ClientContextInterface
             );
         } finally {
             $this->measured = false;
+            $collector->setClientAttributes($outer);
         }
     }
 
