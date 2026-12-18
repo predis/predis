@@ -64,7 +64,7 @@ class AtomicTest extends PredisTestCase
             );
 
         $connection
-            ->expects($this->exactly(3))
+            ->expects($this->exactly(2))
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -113,7 +113,7 @@ class AtomicTest extends PredisTestCase
                 $queued
             );
         $connection
-            ->expects($this->exactly(2))
+            ->expects($this->once())
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -163,7 +163,7 @@ class AtomicTest extends PredisTestCase
                 $error
             );
         $connection
-            ->expects($this->exactly(2))
+            ->expects($this->once())
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -208,7 +208,7 @@ class AtomicTest extends PredisTestCase
                 new Response\Error('ERR Test error')
             );
         $connection
-            ->expects($this->exactly(2))
+            ->expects($this->once())
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -256,7 +256,7 @@ class AtomicTest extends PredisTestCase
             );
 
         $connection
-            ->expects($this->exactly(3))
+            ->expects($this->exactly(2))
             ->method('getParameters')
             ->willReturn(new Parameters(['protocol' => 2]));
 
@@ -341,7 +341,7 @@ class AtomicTest extends PredisTestCase
             ->withAnyParameters();
 
         $mockConnection
-            ->expects($this->exactly(3))
+            ->expects($this->exactly(2))
             ->method('getParameters')
             ->willReturn($parameters);
 
@@ -414,6 +414,174 @@ class AtomicTest extends PredisTestCase
 
         $this->assertSame(['MULTI', 'SET', 'disconnect', 'MULTI', 'SET', 'EXEC'], $events);
         $this->assertEquals(['OK'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDoesNotRetryExecOnConnectionError(): void
+    {
+        $parameters = new Parameters([
+            'retry' => new Retry(new NoBackoff(), 2),
+        ]);
+        $mockConnection = $this->getMockConnection();
+        $mockConnection
+            ->method('getParameters')
+            ->willReturn($parameters);
+
+        $mockConnection
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('MULTI')],
+                [$this->isRedisCommand('EXEC')]
+            )
+            ->willReturnOnConsecutiveCalls(
+                new Response\Status('OK'),
+                $this->throwException(new ConnectionException($mockConnection, 'Connection lost on EXEC'))
+            );
+
+        $mockConnection
+            ->expects($this->once())
+            ->method('write');
+
+        $mockConnection
+            ->expects($this->once())
+            ->method('readResponse')
+            ->willReturn(new Response\Status('QUEUED'));
+
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('Connection lost on EXEC');
+
+        $pipeline = new Atomic(new Client($mockConnection));
+        $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        });
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testThrowsServerExceptionOnExecErrorResponse(): void
+    {
+        $mockConnection = $this->getMockConnection();
+        $mockConnection
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
+
+        $mockConnection
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('MULTI')],
+                [$this->isRedisCommand('EXEC')]
+            )
+            ->willReturnOnConsecutiveCalls(
+                new Response\Status('OK'),
+                new Response\Error('EXECABORT Transaction discarded because of previous errors.')
+            );
+
+        $mockConnection
+            ->expects($this->once())
+            ->method('write');
+
+        $mockConnection
+            ->expects($this->once())
+            ->method('readResponse')
+            ->willReturn(new Response\Status('QUEUED'));
+
+        $mockConnection
+            ->expects($this->atLeastOnce())
+            ->method('disconnect');
+
+        $this->expectException(Response\ServerException::class);
+        $this->expectExceptionMessage('EXECABORT Transaction discarded because of previous errors.');
+
+        $pipeline = new Atomic(new Client($mockConnection));
+        $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        });
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testThrowsServerExceptionOnMultiErrorResponse(): void
+    {
+        $mockConnection = $this->getMockConnection();
+        $mockConnection
+            ->method('getParameters')
+            ->willReturn(new Parameters([
+                'retry' => new Retry(new NoBackoff(), 2),
+            ]));
+
+        $mockConnection
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('MULTI'))
+            ->willReturn(new Response\Error("READONLY You can't write against a read only replica."));
+
+        $mockConnection
+            ->expects($this->never())
+            ->method('write');
+
+        $mockConnection
+            ->expects($this->atLeastOnce())
+            ->method('disconnect');
+
+        $this->expectException(Response\ServerException::class);
+        $this->expectExceptionMessage("READONLY You can't write against a read only replica.");
+
+        $pipeline = new Atomic(new Client($mockConnection));
+        $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        });
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDiscardFailureDuringQueueErrorDoesNotRetryPipeline(): void
+    {
+        $mockConnection = $this->getMockConnection();
+        $mockConnection
+            ->method('getParameters')
+            ->willReturn(new Parameters([
+                'retry' => new Retry(new NoBackoff(), 2),
+            ]));
+
+        $mockConnection
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('MULTI')],
+                [$this->isRedisCommand('DISCARD')]
+            )
+            ->willReturnOnConsecutiveCalls(
+                new Response\Status('OK'),
+                $this->throwException(new ConnectionException($mockConnection, 'Connection lost on DISCARD'))
+            );
+
+        $mockConnection
+            ->expects($this->once())
+            ->method('write');
+
+        $mockConnection
+            ->expects($this->once())
+            ->method('readResponse')
+            ->willReturn(new Response\Error('ERR syntax error'));
+
+        $mockConnection
+            ->expects($this->atLeastOnce())
+            ->method('disconnect');
+
+        $this->expectException(Response\ServerException::class);
+        $this->expectExceptionMessage('ERR syntax error');
+
+        $pipeline = new Atomic(new Client($mockConnection));
+        $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        });
     }
 
     /**

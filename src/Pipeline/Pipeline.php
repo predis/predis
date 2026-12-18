@@ -23,6 +23,7 @@ use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\Replication\ReplicationInterface;
+use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Observability\OTelConfig;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
@@ -196,14 +197,15 @@ class Pipeline implements ClientContextInterface
                 return $this->executePipelineInternal($connection, $commands);
             },
             function (Throwable $e) use (&$commands, $backupQueue, $connection) {
-                if (!$e instanceof CommunicationException) {
+                if (!$e instanceof CommunicationException && !$e instanceof StreamInitException) {
                     throw $e;
                 }
 
                 if ($connection instanceof AggregateConnectionInterface) {
                     $this->onAggregateConnectionFailCallback($connection, $e);
+                } elseif ($e instanceof CommunicationException) {
+                    $e->getConnection()->disconnect();
                 } else {
-                    $connection = $e->getConnection();
                     $connection->disconnect();
                 }
 
@@ -444,7 +446,7 @@ class Pipeline implements ClientContextInterface
      * Handle aggregate connection exception.
      *
      * @param  AggregateConnectionInterface $connection
-     * @param  CommunicationException       $e
+     * @param  Throwable                    $e
      * @return void
      */
     private function onAggregateConnectionFailCallback(AggregateConnectionInterface $connection, Throwable $e)
@@ -460,11 +462,11 @@ class Pipeline implements ClientContextInterface
                 $connection->remove($nodeConnection);
             }
 
-            if ($connection instanceof RedisCluster) {
-                if ($connection->useClusterSlots) {
-                    $connection->askSlotMap();
-                }
+            if ($connection instanceof RedisCluster && $connection->useClusterSlots) {
+                $connection->askSlotMap();
             }
+        } elseif ($e instanceof StreamInitException && $connection instanceof RedisCluster && $connection->useClusterSlots) {
+            $connection->askSlotMap();
         }
     }
 }

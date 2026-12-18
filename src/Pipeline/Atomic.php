@@ -70,7 +70,12 @@ class Atomic extends Pipeline
 
         $retry->callWithRetry(function () use ($connection, $commands, $commandFactory) {
             // A retry runs on a new connection, where MULTI has to be sent again.
-            $connection->executeCommand($commandFactory->create('multi'));
+            $multi = $connection->executeCommand($commandFactory->create('multi'));
+
+            if ($multi instanceof ErrorResponseInterface) {
+                $this->exception($connection, $multi);
+            }
+
             $this->queuePipeline($connection, $commands);
         }, static function (Throwable $exception) {
             if ($exception instanceof CommunicationException) {
@@ -78,7 +83,13 @@ class Atomic extends Pipeline
             }
         });
 
-        $executed = $this->executeCommandWithRetry($connection, $commandFactory->create('exec'));
+        // EXEC cannot be retried on a fresh connection because MULTI is gone,
+        // and retrying after a timeout could re-run an already committed transaction.
+        $executed = $connection->executeCommand($commandFactory->create('exec'));
+
+        if ($executed instanceof ErrorResponseInterface) {
+            $this->exception($connection, $executed);
+        }
 
         if (!isset($executed)) {
             throw new ClientException(
@@ -137,7 +148,12 @@ class Atomic extends Pipeline
             $response = $connection->readResponse($command);
 
             if ($response instanceof ErrorResponseInterface) {
-                $this->executeCommandWithRetry($connection, $commandFactory->create('discard'));
+                try {
+                    $connection->executeCommand($commandFactory->create('discard'));
+                } catch (CommunicationException $exception) {
+                    $exception->getConnection()->disconnect();
+                }
+
                 throw new ServerException($response->getMessage());
             }
         }
