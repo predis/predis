@@ -64,6 +64,12 @@ use Traversable;
  */
 class RedisCluster extends AbstractAggregateConnection implements ClusterInterface, IteratorAggregate, Countable
 {
+    /**
+     * Maximum number of chained -MOVED and -READONLY redirections followed
+     * for a single command.
+     */
+    private const MAX_REDIRECTIONS = 16;
+
     public $useClusterSlots = true;
 
     /**
@@ -76,6 +82,11 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     private $connections;
     private $retryLimit = 5;
     private $retryInterval = 10;
+
+    /**
+     * @var int
+     */
+    private $redirectionDepth = 0;
 
     /**
      * @var bool
@@ -324,6 +335,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         }
 
         $this->slotmap->reset();
+        $this->slots = [];
 
         $response = $this->queryClusterNodeForSlotMap($connection);
 
@@ -502,7 +514,9 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     {
         $details = explode(' ', $error->getMessage(), 2);
 
-        $handled = in_array($details[0], ['READONLY', 'MOVED'], true) || ($details[0] === 'ASK' && $this->followAsk);
+        $handled = ($details[0] === 'READONLY' && $this->useClusterSlots)
+            || $details[0] === 'MOVED'
+            || ($details[0] === 'ASK' && $this->followAsk);
 
         if ($handled && $collector = ObservabilityInstance::getInstance()->getCollector()) {
             // The slots map still points to the node that returned the error.
@@ -511,6 +525,10 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
 
         switch ($details[0]) {
             case 'READONLY':
+                if (!$this->useClusterSlots) {
+                    return $error;
+                }
+
                 return $this->onReadOnlyResponse($command);
 
             case 'MOVED':
@@ -543,11 +561,9 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
      */
     protected function onReadOnlyResponse(CommandInterface $command)
     {
-        if ($this->useClusterSlots) {
+        return $this->executeCommandAfterRedirection($command, function () use ($command) {
             $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
-        }
-
-        return $this->executeCommand($command);
+        });
     }
 
     /**
@@ -591,9 +607,36 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
      */
     protected function onMovedResponse(CommandInterface $command, $details)
     {
-        $this->applyMovedResponse($details);
+        return $this->executeCommandAfterRedirection($command, function () use ($details) {
+            $this->applyMovedResponse($details);
+        });
+    }
 
-        return $this->executeCommand($command);
+    /**
+     * Applies a -MOVED or -READONLY redirection and executes the command again,
+     * giving up before applying once too many redirections have been chained.
+     *
+     * @param CommandInterface $command Command that generated the redirection.
+     * @param callable         $apply   Callback that updates cluster state for the redirection.
+     *
+     * @return mixed
+     * @throws ClientException
+     */
+    private function executeCommandAfterRedirection(CommandInterface $command, callable $apply)
+    {
+        if ($this->redirectionDepth >= self::MAX_REDIRECTIONS) {
+            throw new ClientException("Too many cluster redirections for '{$command->getId()}'.");
+        }
+
+        $apply();
+
+        ++$this->redirectionDepth;
+
+        try {
+            return $this->executeCommand($command);
+        } finally {
+            --$this->redirectionDepth;
+        }
     }
 
     /**

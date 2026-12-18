@@ -4,6 +4,9 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+### Fixed
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit, and retrying `-READONLY` on the node that sent it (#1810)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
