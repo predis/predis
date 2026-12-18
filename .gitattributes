@@ -3,6 +3,7 @@
 /.github export-ignore
 /bin export-ignore
 /examples export-ignore
+/specs export-ignore
 /tests export-ignore
 /.codespellrc export-ignore linguist-language=INI
 /.coveralls.yml export-ignore
