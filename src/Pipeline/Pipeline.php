@@ -203,8 +203,6 @@ class Pipeline implements ClientContextInterface
 
                 if ($connection instanceof AggregateConnectionInterface) {
                     $this->onAggregateConnectionFailCallback($connection, $e);
-                } elseif ($e instanceof CommunicationException) {
-                    $e->getConnection()->disconnect();
                 } else {
                     $connection->disconnect();
                 }
@@ -454,18 +452,16 @@ class Pipeline implements ClientContextInterface
         // Other nodes still hold unread responses of the failed attempt.
         $connection->disconnect();
 
-        if ($e instanceof ConnectionException) {
-            $nodeConnection = $e->getConnection();
+        if ($e instanceof ConnectionException && $nodeConnection = $e->getConnection()) {
+            $nodeConnection->disconnect();
+            $connection->remove($nodeConnection);
+        }
 
-            if ($nodeConnection) {
-                $nodeConnection->disconnect();
-                $connection->remove($nodeConnection);
-            }
-
-            if ($connection instanceof RedisCluster && $connection->useClusterSlots) {
-                $connection->askSlotMap();
-            }
-        } elseif ($e instanceof StreamInitException && $connection instanceof RedisCluster && $connection->useClusterSlots) {
+        if (
+            ($e instanceof ConnectionException || $e instanceof StreamInitException)
+            && $connection instanceof RedisCluster
+            && $connection->useClusterSlots
+        ) {
             $connection->askSlotMap();
         }
     }
