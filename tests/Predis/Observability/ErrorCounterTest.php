@@ -462,7 +462,7 @@ class ErrorCounterTest extends PredisTestCase
     {
         $this->enableErrorMetrics();
 
-        $connection = $this->getMockConnection();
+        $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
         $collector = ObservabilityInstance::getInstance()->getCollector();
 
         // A Pub/Sub subscription written again after a failover runs outside of any operation.
@@ -482,6 +482,7 @@ class ErrorCounterTest extends PredisTestCase
 
         $connection = $this->createMock(ReplicationInterface::class);
         $connection->expects($this->never())->method('getCurrent');
+        $connection->method('getParameters')->willReturn(new Parameters(['protocol' => 2]));
         $connection->method('executeCommand')->willReturn('bar');
 
         $this->assertSame('bar', (new Client($connection))->get('foo'));

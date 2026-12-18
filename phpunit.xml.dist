@@ -11,7 +11,8 @@
     beStrictAboutTestsThatDoNotTestAnything="true"
 >
     <php>
-        <ini name="error_reporting" value="E_ALL &amp; ~E_DEPRECATED"/>
+        <!-- E_ALL & ~E_DEPRECATED: ini_set() doesn't evaluate constant names and would set 0. -->
+        <ini name="error_reporting" value="24575"/>
     </php>
 
     <testsuites>
