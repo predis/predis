@@ -562,9 +562,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     protected function onReadOnlyResponse(CommandInterface $command)
     {
         return $this->executeCommandAfterRedirection($command, function () use ($command) {
-            if ($this->useClusterSlots) {
-                $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
-            }
+            $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
         });
     }
 
