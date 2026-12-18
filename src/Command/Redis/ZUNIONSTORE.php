@@ -68,10 +68,17 @@ class ZUNIONSTORE extends RedisCommand
     public function prefixKeys($prefix)
     {
         if ($arguments = $this->getArguments()) {
-            $arguments[0] = "$prefix{$arguments[0]}";
-            $length = ((int) $arguments[1]) + 2;
+            $numkeysIndex = static::$keysArgumentPositionOffset;
 
-            for ($i = 2; $i < $length; ++$i) {
+            // ZUNIONSTORE and ZINTERSTORE take a destination key before numkeys,
+            // ZUNION and ZINTER start with numkeys.
+            if ($numkeysIndex > 0) {
+                $arguments[0] = "$prefix{$arguments[0]}";
+            }
+
+            $length = ((int) $arguments[$numkeysIndex]) + $numkeysIndex + 1;
+
+            for ($i = $numkeysIndex + 1; $i < $length; ++$i) {
                 $arguments[$i] = "$prefix{$arguments[$i]}";
             }
 

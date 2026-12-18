@@ -354,8 +354,12 @@ class MultiExec implements ClientContextInterface
             throw new ClientException('Sending WATCH after MULTI is not allowed.');
         }
 
+        // Build WATCH through the command factory, so that its processors (such as
+        // the key prefix) apply to the watched keys as they do to other commands.
+        $keys = $this->client->createCommand('WATCH', is_array($keys) ? $keys : [$keys])->getArguments();
+
         $response = $this->asClient(function () use ($keys) {
-            return $this->connectionStrategy->watch(is_array($keys) ? $keys : [$keys]);
+            return $this->connectionStrategy->watch($keys);
         });
         $this->state->flag(MultiExecState::WATCH);
 
