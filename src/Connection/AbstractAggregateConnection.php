@@ -100,4 +100,35 @@ abstract class AbstractAggregateConnection implements AggregateConnectionInterfa
             $this->getConnectionByCommand($commandObj)->write($command);
         }
     }
+
+    /**
+     * Returns connection parameters copied from an existing node for a
+     * discovered peer reached on its own host and port.
+     *
+     * @param ParametersInterface $parameters Parameters of the source node.
+     * @param string[]            $exclude    Additional parameter keys to omit.
+     *
+     * @return array
+     */
+    protected function getInheritedNodeParameters(ParametersInterface $parameters, array $exclude = []): array
+    {
+        $excluded = array_merge(['host', 'port', 'path', 'alias'], $exclude);
+
+        if ($parameters->isDisabledRetry()) {
+            $excluded[] = 'retry';
+        }
+
+        $inherited = array_diff_key(
+            $parameters->toArray(),
+            array_flip($excluded)
+        );
+
+        // Discovered nodes are reached on the host and port reported by the
+        // server, so they cannot share a UNIX domain socket.
+        if (($inherited['scheme'] ?? null) === 'unix') {
+            unset($inherited['scheme']);
+        }
+
+        return $inherited;
+    }
 }
