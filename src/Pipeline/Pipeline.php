@@ -23,9 +23,11 @@ use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\Replication\ReplicationInterface;
+use Predis\Connection\Replication\SentinelReplication;
 use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Observability\OTelConfig;
+use Predis\Replication\RoleException;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
 use Predis\Response\ServerException;
@@ -190,6 +192,9 @@ class Pipeline implements ClientContextInterface
     protected function executePipeline(ConnectionInterface $connection, SplQueue $commands)
     {
         $retry = $connection->getParameters()->retry;
+        // A role mismatch means the Sentinel topology moved under our feet;
+        // catch it here so the failure callback can refresh the topology.
+        $retry->updateCatchableExceptions([RoleException::class]);
         $backupQueue = $this->createDeepCloneQueue($commands);
 
         return $retry->callWithRetry(
@@ -348,6 +353,18 @@ class Pipeline implements ClientContextInterface
                 } catch (Throwable $exception) {
                     $this->pipeline = new SplQueue();
 
+                    // When the retry loop is exhausted (or retries are disabled)
+                    // the topology must still be refreshed so that the next
+                    // pipeline resolves the master Sentinel currently points to.
+                    if ($connection instanceof SentinelReplication) {
+                        if ($exception instanceof RoleException
+                            || ($exception instanceof ServerException
+                                && strpos($exception->getMessage(), 'READONLY') === 0)
+                        ) {
+                            $connection->querySentinel();
+                        }
+                    }
+
                     try {
                         if ($connection->isConnected()) {
                             $connection->disconnect();
@@ -451,6 +468,10 @@ class Pipeline implements ClientContextInterface
     {
         // Other nodes still hold unread responses of the failed attempt.
         $connection->disconnect();
+
+        if ($e instanceof RoleException && $connection instanceof SentinelReplication) {
+            $connection->querySentinel();
+        }
 
         if ($e instanceof ConnectionException && $nodeConnection = $e->getConnection()) {
             $nodeConnection->disconnect();
