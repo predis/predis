@@ -372,18 +372,19 @@ when certain Lua scripts do not perform write operations it is possible to provi
 the client to stick with slaves for their execution:
 
 ```php
+$script = 'return 1';
 $parameters = ['tcp://10.0.0.1?role=master', 'tcp://10.0.0.2', 'tcp://10.0.0.3'];
-$options    = ['replication' => function () {
+$options    = ['replication' => function () use ($script) {
     // Set scripts that won't trigger a switch from a slave to the master node.
     $strategy = new Predis\Replication\ReplicationStrategy();
-    $strategy->setScriptReadOnly($LUA_SCRIPT);
+    $strategy->setScriptReadOnly($script);
 
     return new Predis\Connection\Replication\MasterSlaveReplication($strategy);
 }];
 
 $client = new Predis\Client($parameters, $options);
-$client->eval($LUA_SCRIPT, 0);             // Sticks to slave using `eval`...
-$client->evalsha(sha1($LUA_SCRIPT), 0);    // ... and `evalsha`, too.
+$client->eval($script, 0);             // Sticks to slave using `eval`...
+$client->evalsha(sha1($script), 0);    // ... and `evalsha`, too.
 ```
 
 The [`examples`](examples/) directory contains a few scripts that demonstrate how the client can be
