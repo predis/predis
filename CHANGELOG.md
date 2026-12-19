@@ -1,27 +1,28 @@
 # Changelog
 
 ## Unreleased
+### Added
+- Added support for OpenTelemetry metrics export (#1785)
+
+### Fixed
+- Fixed `StreamConnection::hasDataToRead()` to check for readable or buffered stream data without connecting disconnected streams (#1799)
+
+## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
 - Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
 
-### Added
-- Added support for OTel metrics export (#1785)
-
 ### Fixed
-- Fixed percent-encoded usernames and passwords in `redis://` and `rediss://` connection URIs not being decoded (#1800)
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
-- Fixed `StreamConnection::hasDataToRead()` to check for readable or buffered stream data without connecting disconnected streams (#1799)
-- Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
-- Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
-
-## Unreleased
-### Fixed
-- Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
-
-## Unreleased
-### Fixed
 - Respect `prefix` for 49 commands that ignored it, including `COPY`, `GETEX`, `LCS`, `SORT_RO`, `XREAD`, `ZRANGESTORE` and the vector set commands (#1802)
+- Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
+- Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
+- Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
+- Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
+
+### Security
+- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
+- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809)
 
 ## v3.8.1 (2026-12-13)
 ### Added

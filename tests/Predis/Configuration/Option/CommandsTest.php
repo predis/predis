@@ -251,6 +251,22 @@ class CommandsTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testDoesNotCallStringNamingFunction(): void
+    {
+        $this->expectException('InvalidArgumentException');
+        $this->expectExceptionMessage('Predis\Configuration\Option\Commands does not recognize `time` as a supported configuration string');
+
+        $option = new Commands();
+
+        /** @var OptionsInterface */
+        $options = $this->getMockBuilder('Predis\Configuration\OptionsInterface')->getMock();
+
+        $option->filter($options, 'time');
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testThrowsExceptionOnInvalidTypeReturnedByCallable(): void
     {
         $this->expectException('InvalidArgumentException');
