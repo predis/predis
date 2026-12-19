@@ -221,6 +221,50 @@ class ParametersTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testRedisSchemeUserInfoTakesPrecedenceOverUserAndPassInQueryString(): void
+    {
+        $parameters = Parameters::parse('redis://predis:secret@10.10.10.10/5?user=ignored&pass=ignored');
+
+        $this->assertSame('predis', $parameters['username']);
+        $this->assertSame('secret', $parameters['password']);
+        $this->assertArrayNotHasKey('user', $parameters);
+        $this->assertArrayNotHasKey('pass', $parameters);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRedisSchemeDoesNotDecodeUserAndPassInQueryStringTwice(): void
+    {
+        $parameters = Parameters::parse('redis://10.10.10.10/5?user=us%2540er&pass=p%2540ss');
+
+        $this->assertSame('us%40er', $parameters['username']);
+        $this->assertSame('p%40ss', $parameters['password']);
+        $this->assertArrayNotHasKey('user', $parameters);
+        $this->assertArrayNotHasKey('pass', $parameters);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRedisSchemeIgnoresArrayUserAndPassInQueryString(): void
+    {
+        $parameters = Parameters::parse('redis://10.10.10.10/5?user[]=predis&pass[]=secret');
+
+        $this->assertArrayNotHasKey('username', $parameters);
+        $this->assertArrayNotHasKey('password', $parameters);
+        $this->assertArrayNotHasKey('user', $parameters);
+        $this->assertArrayNotHasKey('pass', $parameters);
+
+        $parameters = Parameters::parse('redis://predis:secret@10.10.10.10/5?user[]=ignored&pass[]=ignored');
+
+        $this->assertSame('predis', $parameters['username']);
+        $this->assertSame('secret', $parameters['password']);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testRedisSchemeOverridesDatabaseInQueryString(): void
     {
         $parameters = Parameters::parse('redis://10.10.10.10/5?database=10');
@@ -354,6 +398,17 @@ class ParametersTest extends PredisTestCase
         $this->expectExceptionMessage('Invalid parameters URI: tcp://invalid:uri');
 
         Parameters::parse('tcp://invalid:uri');
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testParsingURIThrowOnInvalidURIWithoutCredentialsInMessage(): void
+    {
+        $this->expectException('InvalidArgumentException');
+        $this->expectExceptionMessage('Invalid parameters URI: rediss://***@10.10.10.10:99999');
+
+        Parameters::parse('rediss://predis:s3cr/t@10.10.10.10:99999');
     }
 
     /**

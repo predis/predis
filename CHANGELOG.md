@@ -4,6 +4,10 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+### Fixed
+- Fixed `user` and `pass` query parameters of `redis://` and `rediss://` URIs overriding the credentials in the URI, being decoded twice and failing on array values (#1817)
+- Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
