@@ -500,6 +500,184 @@ class StreamTest extends TestCase
         $stream->read(-1);
     }
 
+    public function testReadDeadlineRequiresACompleteLineAndRestoresBlockingMode(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$writer, $reader] = $pair;
+        $stream = new Stream($reader);
+
+        try {
+            stream_set_timeout($reader, 1);
+            fwrite($writer, 'unfinished record');
+            $start = microtime(true);
+
+            try {
+                $stream->withReadDeadline($start + 0.02, function () use ($stream) {
+                    return $stream->read(-1);
+                });
+                $this->fail('Expected an unfinished line to time out.');
+            } catch (RuntimeException $e) {
+                $this->assertSame(2, $e->getCode());
+                $this->assertLessThan(0.5, microtime(true) - $start);
+            }
+
+            $this->assertTrue($stream->getMetadata('blocked'));
+            fwrite($writer, "next record\n");
+            $this->assertSame("next record\n", $stream->read(-1));
+        } finally {
+            fclose($writer);
+            $stream->close();
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testHasDataToReadDetectsReadableAndBufferedSocketData(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+        $stream = new Stream($client);
+
+        try {
+            $this->assertFalse($stream->hasDataToRead());
+
+            fwrite($server, "+FIRST\r\n+SECOND\r\n");
+            $this->assertTrue($stream->hasDataToRead());
+
+            // Reading the first line leaves the second line in PHP's stream buffer.
+            $this->assertSame("+FIRST\r\n", $stream->read(-1));
+            $this->assertTrue($stream->hasDataToRead());
+
+            $this->assertSame("+SECOND\r\n", $stream->read(-1));
+            $this->assertFalse($stream->hasDataToRead());
+
+            $stream->close();
+            $this->assertFalse($stream->hasDataToRead());
+        } finally {
+            $stream->close();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testHasDataToReadReturnsTrueOnPeerClosedSocketAndEof(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+        $stream = new Stream($client);
+
+        try {
+            fclose($server);
+            $server = null;
+
+            // Peer closure makes the socket readable so read() surfaces EOF.
+            $this->assertTrue($stream->hasDataToRead());
+
+            // Drive PHP's feof() flag to true on the open stream and verify
+            // hasDataToRead() still returns true instead of treating EOF as idle.
+            try {
+                $stream->read(-1);
+                $this->fail('Expected peer-closed read to throw RuntimeException.');
+            } catch (RuntimeException $e) {
+                $this->assertTrue($stream->eof());
+            }
+
+            $this->assertTrue($stream->hasDataToRead());
+
+            $stream->close();
+            $this->assertFalse($stream->hasDataToRead());
+        } finally {
+            $stream->close();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testHasDataToReadFallsBackToTrueWhenSelectFailsOnHighFd(): void
+    {
+        $fillers = [];
+        $server = null;
+        $stream = null;
+
+        try {
+            for ($i = 0; $i < 1030; ++$i) {
+                $handle = @fopen('/dev/null', 'rb');
+                if ($handle === false) {
+                    $this->markTestSkipped('Process file descriptor limit is below FD_SETSIZE.');
+                }
+                $fillers[] = $handle;
+            }
+
+            $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+            $this->assertIsArray($pair);
+
+            [$server, $client] = $pair;
+            $stream = new Stream($client);
+
+            fwrite($server, "+OK\r\n");
+
+            $warnings = [];
+            set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+                $warnings[] = $message;
+
+                return true;
+            });
+
+            try {
+                $this->assertTrue($stream->hasDataToRead());
+            } finally {
+                restore_error_handler();
+            }
+
+            $this->assertSame([], $warnings);
+            $this->assertSame("+OK\r\n", $stream->read(-1));
+        } finally {
+            if ($stream instanceof Stream) {
+                $stream->close();
+            }
+            if (is_resource($server)) {
+                fclose($server);
+            }
+            foreach ($fillers as $handle) {
+                if (is_resource($handle)) {
+                    fclose($handle);
+                }
+            }
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testHasDataToReadReturnsFalseForNonSelectableStream(): void
+    {
+        $resource = fopen('php://memory', 'r+');
+        $this->assertIsResource($resource);
+
+        $stream = new Stream($resource);
+
+        try {
+            $this->assertFalse($stream->hasDataToRead());
+        } finally {
+            $stream->close();
+        }
+    }
+
     /**
      * Mimics error handlers installed by Laravel, Symfony and Laminas, which
      * convert engine notices/warnings into thrown exceptions unless the call

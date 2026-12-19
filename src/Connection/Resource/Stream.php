@@ -12,6 +12,7 @@
 
 namespace Predis\Connection\Resource;
 
+use Error;
 use InvalidArgumentException;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -44,6 +45,11 @@ class Stream implements StreamInterface
      * @var bool
      */
     private $writable;
+
+    /**
+     * @var float|null
+     */
+    private $readDeadline;
 
     /**
      * @param  resource                 $stream
@@ -268,6 +274,10 @@ class Stream implements StreamInterface
             return '';
         }
 
+        if ($this->readDeadline !== null) {
+            return $this->readUntilDeadline($length, $this->readDeadline);
+        }
+
         // Suppressed: see the note in write() above.
         if ($length === -1) {
             $string = @fgets($this->stream);
@@ -300,6 +310,67 @@ class Stream implements StreamInterface
         }
 
         return $string;
+    }
+
+    /**
+     * @internal
+     *
+     * @return mixed
+     */
+    public function withReadDeadline(float $deadline, callable $read)
+    {
+        $previous = $this->readDeadline;
+        $this->readDeadline = $previous === null ? $deadline : min($previous, $deadline);
+
+        try {
+            return $read();
+        } finally {
+            $this->readDeadline = $previous;
+        }
+    }
+
+    /**
+     * Socket readiness promises bytes, so a line can need more than one read.
+     */
+    private function readUntilDeadline(int $length, float $deadline): string
+    {
+        $blocked = $this->getMetadata('blocked');
+        if ($blocked && !stream_set_blocking($this->stream, false)) {
+            throw new RuntimeException('Unable to read from stream without blocking', 1);
+        }
+
+        try {
+            $line = '';
+            while (($remaining = $deadline - microtime(true)) > 0) {
+                $chunk = $length === -1 ? @fgets($this->stream) : @fread($this->stream, $length);
+                if (microtime(true) >= $deadline) {
+                    break;
+                }
+                if ($chunk !== false && $chunk !== '') {
+                    if ($length !== -1) {
+                        return $chunk;
+                    }
+                    $line .= $chunk;
+                    if (substr($line, -1) === "\n") {
+                        return $line;
+                    }
+                }
+
+                if ($this->eof()) {
+                    throw new RuntimeException('Connection closed by peer during read', 1);
+                }
+
+                if ($chunk === false || $chunk === '') {
+                    usleep((int) ceil(min($remaining, 0.001) * 1000000));
+                }
+            }
+
+            throw new RuntimeException('Stream has been timed out', 2);
+        } finally {
+            if ($blocked) {
+                stream_set_blocking($this->stream, true);
+            }
+        }
     }
 
     /**
@@ -349,5 +420,72 @@ class Stream implements StreamInterface
         $metadata = stream_get_meta_data($this->stream);
 
         return $metadata[$key] ?? null;
+    }
+
+    /**
+     * Checks whether the stream has buffered or immediately readable data
+     * (or has reached EOF) without blocking.
+     *
+     * @return bool
+     */
+    public function hasDataToRead(): bool
+    {
+        if (!isset($this->stream) || !$this->isReadable()) {
+            return false;
+        }
+
+        // Treat EOF on an open stream as readable so read() surfaces peer closure.
+        if ($this->eof()) {
+            return true;
+        }
+
+        $metadata = stream_get_meta_data($this->stream);
+
+        if (isset($metadata['unread_bytes']) && $metadata['unread_bytes'] > 0) {
+            return true;
+        }
+
+        $read = [$this->stream];
+        $write = null;
+        $except = null;
+
+        // Capture stream_select() warnings without leaking them to application
+        // error handlers: non-selectable streams emit a warning and return
+        // false on PHP 7.x (or throw ValueError on PHP 8.0+), while FD >=
+        // FD_SETSIZE emits a warning and returns 0 on PHP 7.x or false on 8.x.
+        $selectFailed = false;
+        $nonSelectable = false;
+        set_error_handler(static function (int $severity, string $message) use (&$selectFailed, &$nonSelectable): bool {
+            $selectFailed = true;
+
+            if (false !== strpos($message, 'cannot represent a stream')) {
+                $nonSelectable = true;
+            }
+
+            return true;
+        });
+
+        try {
+            $ready = stream_select($read, $write, $except, 0, 0);
+        } catch (Error $e) {
+            return false;
+        } finally {
+            restore_error_handler();
+        }
+
+        if ($ready === false || $selectFailed) {
+            if ($nonSelectable) {
+                return false;
+            }
+
+            $streamType = $metadata['stream_type'] ?? '';
+
+            // If stream_select() fails or cannot monitor a selectable stream
+            // (e.g. FD >= FD_SETSIZE), treat it as readable so callers do not
+            // skip waiting data forever.
+            return !in_array($streamType, ['MEMORY', 'TEMP', 'user-space'], true);
+        }
+
+        return $ready > 0;
     }
 }

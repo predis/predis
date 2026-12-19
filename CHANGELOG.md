@@ -4,6 +4,9 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+### Fixed
+- Fixed `StreamConnection::hasDataToRead()` to check for readable or buffered stream data without connecting disconnected streams (#1799)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
