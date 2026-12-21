@@ -522,6 +522,26 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     }
 
     /**
+     * Handles -READONLY responses by disconnecting the current node's connection
+     * and refreshing the slots map (when cluster slots are enabled), so that the
+     * command is executed again on the updated primary node.
+     *
+     * This is a workaround for AWS ElastiCache Redis OSS, which may return
+     * -READONLY errors during failover events. Standard Redis clusters do not
+     * exhibit this behavior.
+     *
+     * @param CommandInterface $command Command that generated the -READONLY response.
+     *
+     * @return void
+     */
+    protected function onReadOnlyResponse(CommandInterface $command)
+    {
+        if ($this->useClusterSlots) {
+            $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
+        }
+    }
+
+    /**
      * Disconnects a node that answered with -READONLY and refreshes the slots
      * map, without executing again the command that generated the response.
      *
@@ -549,6 +569,20 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         if ($this->useClusterSlots) {
             $this->askSlotMap();
         }
+    }
+
+    /**
+     * Handles -MOVED responses by updating the slots map, so that the command is
+     * executed again against the node indicated by the Redis response.
+     *
+     * @param CommandInterface $command Command that generated the -MOVED response.
+     * @param string           $details Parameters of the -MOVED response.
+     *
+     * @return void
+     */
+    protected function onMovedResponse(CommandInterface $command, $details)
+    {
+        $this->applyMovedResponse($details);
     }
 
     /**
@@ -674,10 +708,9 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
                 if ($e !== $redirection) {
                     $this->onFailCallback($e);
                 } elseif ($e->getErrorType() === 'MOVED') {
-                    $this->applyMovedResponse(explode(' ', $e->getMessage(), 2)[1]);
+                    $this->onMovedResponse($command, explode(' ', $e->getMessage(), 2)[1]);
                 } else {
-                    // The slots map still points to the node that returned the error.
-                    $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
+                    $this->onReadOnlyResponse($command);
                 }
             }
         );
