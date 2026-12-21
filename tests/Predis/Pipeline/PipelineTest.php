@@ -1357,7 +1357,7 @@ class PipelineTest extends PredisTestCase
             ->willReturn($parameters);
 
         $connection
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('switchToMaster');
 
         $connection
@@ -1370,7 +1370,9 @@ class PipelineTest extends PredisTestCase
             );
 
         // The failure callback must refresh the Sentinel topology so the retry
-        // resolves the new master instead of failing on the demoted one forever.
+        // resolves the new master instead of failing on the demoted one forever,
+        // and must re-pin the pipeline to the master (switchToMaster) because
+        // querySentinel() wipes the server list and drops the current pin.
         $connection
             ->expects($this->once())
             ->method('querySentinel');
@@ -1450,5 +1452,74 @@ class PipelineTest extends PredisTestCase
         $pipeline->execute(static function (Pipeline $pipe) {
             $pipe->ping();
         });
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testExecutePipelineRefreshesSentinelTopologyOnReadonlyErrorResponse(): void
+    {
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new ExponentialBackoff(0, 0), 3),
+            'protocol' => 2,
+        ]);
+
+        $streamConnection = new StreamConnection($parameters, $mockStreamFactory);
+
+        $connection = $this->getMockBuilder(SentinelReplication::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['querySentinel', 'getConnectionByCommand', 'getParameters', 'switchToMaster'])
+            ->getMock();
+
+        $connection
+            ->expects($this->atLeast(1))
+            ->method('getParameters')
+            ->willReturn($parameters);
+
+        $connection
+            ->expects($this->exactly(2))
+            ->method('getConnectionByCommand')
+            ->willReturn($streamConnection);
+
+        // With `exceptions => false` the READONLY error comes back as a
+        // response object instead of being thrown, so the topology refresh
+        // must be triggered by scanning the responses.
+        $connection
+            ->expects($this->once())
+            ->method('querySentinel');
+
+        // getConnection() pins the master before the pipeline runs; the
+        // READONLY scan re-pins to the refreshed master afterwards.
+        $connection
+            ->expects($this->exactly(2))
+            ->method('switchToMaster');
+
+        $mockStreamFactory
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn($mockStream);
+
+        $mockStream
+            ->method('write')
+            ->willReturnCallback(static function ($string) {
+                return strlen($string);
+            });
+
+        $mockStream
+            ->method('read')
+            ->withAnyParameters()
+            ->willReturn("-READONLY You can't write against a read only replica.\r\n");
+
+        $pipeline = new Pipeline(new Client($connection, ['exceptions' => false]));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        });
+
+        $this->assertCount(1, $responses);
+        $this->assertInstanceOf(Response\Error::class, $responses[0]);
+        $this->assertSame('READONLY', $responses[0]->getErrorType());
     }
 }

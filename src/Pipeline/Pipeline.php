@@ -197,7 +197,7 @@ class Pipeline implements ClientContextInterface
         $retry->updateCatchableExceptions([RoleException::class]);
         $backupQueue = $this->createDeepCloneQueue($commands);
 
-        return $retry->callWithRetry(
+        $responses = $retry->callWithRetry(
             function () use ($connection, &$commands) {
                 return $this->executePipelineInternal($connection, $commands);
             },
@@ -217,6 +217,27 @@ class Pipeline implements ClientContextInterface
                 $commands = $this->createDeepCloneQueue($backupQueue);
             }
         );
+
+        // When `exceptions` are disabled READONLY errors are returned to the
+        // caller as response objects instead of being thrown, so neither the
+        // retry loop nor the failure callback above ever sees them. Scan the
+        // responses to still refresh the topology when the demoted master
+        // reports itself as read-only.
+        if ($connection instanceof SentinelReplication) {
+            foreach ($responses as $response) {
+                if ($response instanceof ErrorResponseInterface
+                    && strpos($response->getMessage(), 'READONLY') === 0
+                ) {
+                    $connection->querySentinel();
+                    // Re-pin the pipeline to the refreshed master: this also
+                    // disconnects the socket still open to the demoted one.
+                    $connection->switchToMaster();
+                    break;
+                }
+            }
+        }
+
+        return $responses;
     }
 
     /**
@@ -353,23 +374,29 @@ class Pipeline implements ClientContextInterface
                 } catch (Throwable $exception) {
                     $this->pipeline = new SplQueue();
 
-                    // When the retry loop is exhausted (or retries are disabled)
-                    // the topology must still be refreshed so that the next
-                    // pipeline resolves the master Sentinel currently points to.
-                    if ($connection instanceof SentinelReplication) {
-                        if ($exception instanceof RoleException
-                            || ($exception instanceof ServerException
-                                && strpos($exception->getMessage(), 'READONLY') === 0)
-                        ) {
-                            $connection->querySentinel();
-                        }
-                    }
-
                     try {
                         if ($connection->isConnected()) {
                             $connection->disconnect();
                         }
                     } finally {
+                        // When the retry loop is exhausted (or retries are
+                        // disabled) the topology must still be refreshed so
+                        // that the next pipeline resolves the master Sentinel
+                        // currently points to. The refresh runs after the
+                        // disconnect, and a failing Sentinel lookup must not
+                        // mask the original pipeline error.
+                        if ($connection instanceof SentinelReplication
+                            && ($exception instanceof RoleException
+                                || ($exception instanceof ServerException
+                                    && strpos($exception->getMessage(), 'READONLY') === 0))
+                        ) {
+                            try {
+                                $connection->querySentinel();
+                            } catch (ClientException $ignored) {
+                                // No Sentinel reachable: keep the original error.
+                            }
+                        }
+
                         throw $exception;
                     }
                 }
@@ -471,6 +498,12 @@ class Pipeline implements ClientContextInterface
 
         if ($e instanceof RoleException && $connection instanceof SentinelReplication) {
             $connection->querySentinel();
+            // querySentinel() wipes the server list, which drops the
+            // master pin set by getConnection() before the retry loop;
+            // without re-pinning, read commands of the retried pipeline
+            // would be sent to a replica. Re-resolve the new master and
+            // keep the whole pipeline pinned to it.
+            $connection->switchToMaster();
         }
 
         if ($e instanceof ConnectionException && $nodeConnection = $e->getConnection()) {
