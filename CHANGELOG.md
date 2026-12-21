@@ -4,6 +4,10 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 
+### Fixed
+- Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
+- Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
