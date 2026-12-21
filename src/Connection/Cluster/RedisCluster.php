@@ -503,7 +503,6 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
     {
         $details = explode(' ', $error->getMessage(), 2);
 
-        // -MOVED and -READONLY are retried by retryCommandOnFailure().
         switch ($details[0]) {
             case 'ASK':
                 if (!$this->followAsk) {

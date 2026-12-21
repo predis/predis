@@ -2039,7 +2039,6 @@ class RedisClusterTest extends PredisTestCase
         $cluster->add($connection1);
         $cluster->add($connection2);
 
-        // Retries are counted per command, so a second command is capped alike.
         foreach ([1, 2] as $attempt) {
             $calls = ['6379' => 0, '6380' => 0];
 
