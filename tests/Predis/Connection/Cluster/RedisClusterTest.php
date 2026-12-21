@@ -14,7 +14,6 @@ namespace Predis\Connection\Cluster;
 
 use Iterator;
 use PHPUnit\Framework\MockObject\MockObject;
-use Predis\ClientException;
 use Predis\Cluster;
 use Predis\Command;
 use Predis\Connection;
@@ -1998,7 +1997,7 @@ class RedisClusterTest extends PredisTestCase
     /**
      * @group disconnected
      */
-    public function testMovedResponsesBetweenTwoNodesThrowAfterTooManyRedirections(): void
+    public function testMovedResponsesBetweenTwoNodesAreRetriedUpToRetryLimit(): void
     {
         $command = $this->getCommandFactory()->create('get', ['node:1001']);
         $slot = (new Cluster\RedisStrategy())->getSlot($command);
@@ -2034,26 +2033,25 @@ class RedisClusterTest extends PredisTestCase
 
         $cluster = new RedisCluster($factory, new Parameters());
         $cluster->useClusterSlots(false);
+        $cluster->setRetryLimit(3);
         $cluster->setRetryInterval(0);
 
         $cluster->add($connection1);
         $cluster->add($connection2);
 
-        // Redirections are counted per command, so a second command is capped alike.
+        // Retries are counted per command, so a second command is capped alike.
         foreach ([1, 2] as $attempt) {
             $calls = ['6379' => 0, '6380' => 0];
 
             try {
                 $cluster->executeCommand($command);
-                $this->fail('Expected a ClientException.');
-            } catch (ClientException $exception) {
-                $this->assertSame("Too many cluster redirections for 'GET'.", $exception->getMessage());
-                $this->assertInstanceOf(RedirectionException::class, $exception->getPrevious());
-                $this->assertStringStartsWith("MOVED $slot 127.0.0.1:", $exception->getPrevious()->getMessage());
+                $this->fail('Expected a ServerException.');
+            } catch (Response\ServerException $exception) {
+                $this->assertStringStartsWith("MOVED $slot 127.0.0.1:", $exception->getMessage());
             }
 
-            $this->assertSame(17, array_sum($calls));
-            $this->assertLessThanOrEqual(1, abs($calls['6379'] - $calls['6380']));
+            $this->assertSame(4, array_sum($calls));
+            $this->assertSame(2, $calls['6379']);
         }
     }
 
@@ -2090,7 +2088,7 @@ class RedisClusterTest extends PredisTestCase
     /**
      * @group disconnected
      */
-    public function testReadonlyResponsesThrowAfterTooManyRedirections(): void
+    public function testReadonlyResponsesAreRetriedUpToRetryLimit(): void
     {
         $command = $this->getCommandFactory()->create('get', ['node:1001']);
         $commandCalls = 0;
@@ -2114,7 +2112,7 @@ class RedisClusterTest extends PredisTestCase
                 return new Response\Error("READONLY You can't write against a read only replica.");
             });
         $connection1
-            ->expects($this->exactly(16))
+            ->expects($this->exactly(5))
             ->method('disconnect');
 
         /** @var FactoryInterface|MockObject */
@@ -2125,15 +2123,16 @@ class RedisClusterTest extends PredisTestCase
         $cluster->setRetryInterval(0);
         $cluster->add($connection1);
 
+        // Giving up does not disconnect or refresh the slots map once more.
         try {
             $cluster->executeCommand($command);
-            $this->fail('Expected a ClientException.');
-        } catch (ClientException $exception) {
-            $this->assertSame("Too many cluster redirections for 'GET'.", $exception->getMessage());
+            $this->fail('Expected a ServerException.');
+        } catch (Response\ServerException $exception) {
+            $this->assertStringStartsWith('READONLY', $exception->getMessage());
         }
 
-        $this->assertSame(17, $commandCalls);
-        $this->assertSame(16, $slotsCalls);
+        $this->assertSame(6, $commandCalls);
+        $this->assertSame(5, $slotsCalls);
     }
 
     /**
@@ -2189,78 +2188,6 @@ class RedisClusterTest extends PredisTestCase
 
         $this->assertSame('foobar', $cluster->executeCommand($command));
         $this->assertSame($connection2, $cluster->getConnectionByCommand($command));
-    }
-
-    /**
-     * @group disconnected
-     */
-    public function testFirstMovedResponseIsFollowedWithoutBackoff(): void
-    {
-        $command = $this->getCommandFactory()->create('get', ['node:1001']);
-        $slot = (new Cluster\RedisStrategy())->getSlot($command);
-
-        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
-        $connection1
-            ->expects($this->once())
-            ->method('executeCommand')
-            ->with($command)
-            ->willReturn(new Response\Error("MOVED $slot 127.0.0.1:6380"));
-
-        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
-        $connection2
-            ->expects($this->once())
-            ->method('executeCommand')
-            ->with($command)
-            ->willReturn('foobar');
-
-        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
-        $cluster->useClusterSlots(false);
-        $cluster->setRetryInterval(1000);
-
-        $cluster->add($connection1);
-        $cluster->add($connection2);
-
-        $start = microtime(true);
-
-        // Backing off would wait for at least the 100ms cap.
-        $this->assertSame('foobar', $cluster->executeCommand($command));
-        $this->assertLessThan(0.05, microtime(true) - $start);
-    }
-
-    /**
-     * @group disconnected
-     */
-    public function testChainedMovedResponsesBackOffExponentially(): void
-    {
-        $command = $this->getCommandFactory()->create('get', ['node:1001']);
-        $slot = (new Cluster\RedisStrategy())->getSlot($command);
-
-        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
-        $connection1
-            ->expects($this->exactly(2))
-            ->method('executeCommand')
-            ->with($command)
-            ->willReturn(new Response\Error("MOVED $slot 127.0.0.1:6380"));
-
-        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
-        $connection2
-            ->expects($this->exactly(2))
-            ->method('executeCommand')
-            ->with($command)
-            ->willReturnOnConsecutiveCalls(new Response\Error("MOVED $slot 127.0.0.1:6379"), 'foobar');
-
-        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
-        $cluster->useClusterSlots(false);
-        $cluster->setRetryInterval(20);
-
-        $cluster->add($connection1);
-        $cluster->add($connection2);
-
-        $start = microtime(true);
-
-        // Three redirections: the first one is followed right away, then 20ms and 40ms.
-        $this->assertSame('foobar', $cluster->executeCommand($command));
-        $this->assertGreaterThanOrEqual(0.06, microtime(true) - $start);
     }
 
     /**

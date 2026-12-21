@@ -64,17 +64,6 @@ use Traversable;
  */
 class RedisCluster extends AbstractAggregateConnection implements ClusterInterface, IteratorAggregate, Countable
 {
-    /**
-     * Maximum number of chained -MOVED and -READONLY redirections followed
-     * for a single command.
-     */
-    private const MAX_REDIRECTIONS = 16;
-
-    /**
-     * Maximum backoff between chained redirections, in microseconds.
-     */
-    private const MAX_REDIRECTION_BACKOFF = 100 * 1000;
-
     public $useClusterSlots = true;
 
     /**
@@ -509,41 +498,20 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
      * @param ErrorResponseInterface $error   Redis error response object.
      *
      * @return mixed
-     * @throws RedirectionException
      */
     protected function onErrorResponse(CommandInterface $command, ErrorResponseInterface $error)
     {
         $details = explode(' ', $error->getMessage(), 2);
-        $collector = ObservabilityInstance::getInstance()->getCollector();
 
-        // The slots map still points to the node that returned the error. A redirection that is
-        // followed by executing the command again is recorded with that retry, or as the failure
-        // of the command when no retry is left.
+        // -MOVED and -READONLY are retried by retryCommandOnFailure().
         switch ($details[0]) {
-            case 'READONLY':
-                if (!$this->useClusterSlots) {
-                    return $error;
-                }
-
-                if ($collector) {
-                    $collector->setRetryCause($error, $this->getConnectionByCommand($command));
-                }
-
-                return $this->onReadOnlyResponse($command);
-
-            case 'MOVED':
-                if ($collector) {
-                    $collector->setRetryCause($error, $this->getConnectionByCommand($command));
-                }
-
-                return $this->onMovedResponse($command, $details[1]);
-
             case 'ASK':
                 if (!$this->followAsk) {
                     return $error;
                 }
 
-                if ($collector) {
+                if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+                    // The slots map still points to the node that returned the error.
                     $collector->recordInternalError($error, $this->getConnectionByCommand($command));
                 }
 
@@ -552,28 +520,6 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
             default:
                 return $error;
         }
-    }
-
-    /**
-     * Handles -READONLY responses by having executeCommand() disconnect the
-     * current node's connection and refresh the slots map (when cluster slots
-     * are enabled), then execute again the command so it is routed to the
-     * updated primary node.
-     *
-     * This is a workaround for AWS ElastiCache Redis OSS, which may return
-     * -READONLY errors during failover events. Standard Redis clusters do not
-     * exhibit this behavior.
-     *
-     * @param CommandInterface $command Command that generated the -READONLY response.
-     *
-     * @return mixed
-     * @throws RedirectionException
-     */
-    protected function onReadOnlyResponse(CommandInterface $command)
-    {
-        throw new RedirectionException('READONLY', function () use ($command) {
-            $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
-        });
     }
 
     /**
@@ -604,23 +550,6 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         if ($this->useClusterSlots) {
             $this->askSlotMap();
         }
-    }
-
-    /**
-     * Handles -MOVED responses by having executeCommand() execute again the
-     * command against the node indicated by the Redis response.
-     *
-     * @param CommandInterface $command Command that generated the -MOVED response.
-     * @param string           $details Parameters of the -MOVED response.
-     *
-     * @return mixed
-     * @throws RedirectionException
-     */
-    protected function onMovedResponse(CommandInterface $command, $details)
-    {
-        throw new RedirectionException("MOVED $details", function () use ($details) {
-            $this->applyMovedResponse($details);
-        });
     }
 
     /**
@@ -689,6 +618,9 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
      * throws the exception as the nodes participating in the cluster may still
      * have to agree that something changed in the configuration of the cluster.
      *
+     * -MOVED and -READONLY responses to executeCommand() are retried the same
+     * way, after updating the slots map, and thrown once no retry is left.
+     *
      * @param CommandInterface $command Command instance.
      * @param string           $method  Actual method.
      *
@@ -709,14 +641,28 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
         }
         $retry->updateCatchableExceptions([ServerException::class]);
 
-        $doCallback = function () use ($command, $method) {
-            $response = $this->getConnectionByCommand($command)->$method($command);
+        $redirection = null;
+
+        $doCallback = function () use ($command, $method, &$redirection) {
+            $connection = $this->getConnectionByCommand($command);
+            $response = $connection->$method($command);
 
             if ($response instanceof ErrorResponse) {
                 $message = $response->getMessage();
 
                 if (strpos($message, 'CLUSTERDOWN') !== false) {
                     throw new ServerException($message);
+                }
+
+                $type = $response->getErrorType();
+                $isRedirection = $type === 'MOVED' || ($type === 'READONLY' && $this->useClusterSlots);
+
+                if ($isRedirection && $method === 'executeCommand') {
+                    if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+                        $collector->setRetryCause($response, $connection);
+                    }
+
+                    throw $redirection = new ServerException($message);
                 }
             }
 
@@ -725,8 +671,15 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
 
         return $retry->callWithRetry(
             $doCallback,
-            function (Throwable $e) {
-                $this->onFailCallback($e);
+            function (Throwable $e) use ($command, &$redirection) {
+                if ($e !== $redirection) {
+                    $this->onFailCallback($e);
+                } elseif ($e->getErrorType() === 'MOVED') {
+                    $this->applyMovedResponse(explode(' ', $e->getMessage(), 2)[1]);
+                } else {
+                    // The slots map still points to the node that returned the error.
+                    $this->applyReadOnlyResponse($this->getConnectionByCommand($command));
+                }
             }
         );
     }
@@ -749,43 +702,16 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
 
     /**
      * {@inheritdoc}
-     *
-     * -MOVED and -READONLY redirections are applied and the command executed
-     * again, backing off between chained redirections, until too many of them
-     * have been chained for the command.
-     *
-     * @throws ClientException
      */
     public function executeCommand(CommandInterface $command)
     {
-        $method = __FUNCTION__;
+        $response = $this->retryCommandOnFailure($command, __FUNCTION__);
 
-        $retry = new Retry(
-            new RedirectionBackoff($this->retryInterval * 1000, self::MAX_REDIRECTION_BACKOFF),
-            self::MAX_REDIRECTIONS,
-            [RedirectionException::class]
-        );
-
-        $doCallback = function () use ($command, $method) {
-            $response = $this->retryCommandOnFailure($command, $method);
-
-            if ($response instanceof ErrorResponseInterface) {
-                return $this->onErrorResponse($command, $response);
-            }
-
-            return $response;
-        };
-
-        // Only called when the command is executed again, so giving up does not apply the last redirection.
-        $failCallback = static function (RedirectionException $exception) {
-            $exception->apply();
-        };
-
-        try {
-            return $retry->callWithRetry($doCallback, $failCallback);
-        } catch (RedirectionException $exception) {
-            throw new ClientException("Too many cluster redirections for '{$command->getId()}'.", 0, $exception);
+        if ($response instanceof ErrorResponseInterface) {
+            return $this->onErrorResponse($command, $response);
         }
+
+        return $response;
     }
 
     /**

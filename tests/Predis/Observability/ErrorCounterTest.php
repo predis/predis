@@ -600,43 +600,6 @@ class ErrorCounterTest extends PredisTestCase
     /**
      * @group disconnected
      */
-    public function testCountsLastClusterRedirectionAsFailureWhenTooManyAreChained(): void
-    {
-        $this->enableErrorMetrics();
-
-        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
-        $connection1->method('executeCommand')->willReturn(new Error('MOVED 1970 127.0.0.1:6380'));
-
-        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
-        $connection2->method('executeCommand')->willReturn(new Error('MOVED 1970 127.0.0.1:6379'));
-
-        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters(['protocol' => 2]));
-        $cluster->useClusterSlots(false);
-        $cluster->setRetryInterval(0);
-        $cluster->add($connection1);
-        $cluster->add($connection2);
-
-        try {
-            (new Client($cluster))->get('node:1001');
-            $this->fail('Expected a ClientException');
-        } catch (ClientException $exception) {
-            // Expected.
-        }
-
-        // Each redirection that was followed counts as a retry, the last one as the failure.
-        $this->assertCount(17, $this->errors);
-        $this->assertSame(range(0, 16), array_column($this->errors, 'redis.client.operation.retry_attempts'));
-        $this->assertSame(
-            array_merge(array_fill(0, 16, true), [false]),
-            array_column($this->errors, 'redis.client.errors.internal')
-        );
-        $this->assertSame(array_fill(0, 17, 'MOVED'), array_column($this->errors, 'db.response.status_code'));
-        $this->assertSame(6379, $this->errors[16]['server.port']);
-    }
-
-    /**
-     * @group disconnected
-     */
     public function testRecordingFailureDoesNotBreakCommand(): void
     {
         $counter = $this->createMock(CounterInterface::class);
