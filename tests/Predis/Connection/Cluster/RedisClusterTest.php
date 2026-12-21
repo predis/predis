@@ -2034,11 +2034,12 @@ class RedisClusterTest extends PredisTestCase
 
         $cluster = new RedisCluster($factory, new Parameters());
         $cluster->useClusterSlots(false);
+        $cluster->setRetryInterval(0);
 
         $cluster->add($connection1);
         $cluster->add($connection2);
 
-        // The depth is reset after giving up, so a second command is capped alike.
+        // Redirections are counted per command, so a second command is capped alike.
         foreach ([1, 2] as $attempt) {
             $calls = ['6379' => 0, '6380' => 0];
 
@@ -2047,6 +2048,8 @@ class RedisClusterTest extends PredisTestCase
                 $this->fail('Expected a ClientException.');
             } catch (ClientException $exception) {
                 $this->assertSame("Too many cluster redirections for 'GET'.", $exception->getMessage());
+                $this->assertInstanceOf(RedirectionException::class, $exception->getPrevious());
+                $this->assertStringStartsWith("MOVED $slot 127.0.0.1:", $exception->getPrevious()->getMessage());
             }
 
             $this->assertSame(17, array_sum($calls));
@@ -2119,6 +2122,7 @@ class RedisClusterTest extends PredisTestCase
         $factory->expects($this->never())->method('create');
 
         $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->setRetryInterval(0);
         $cluster->add($connection1);
 
         try {
@@ -2185,6 +2189,78 @@ class RedisClusterTest extends PredisTestCase
 
         $this->assertSame('foobar', $cluster->executeCommand($command));
         $this->assertSame($connection2, $cluster->getConnectionByCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testFirstMovedResponseIsFollowedWithoutBackoff(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $slot = (new Cluster\RedisStrategy())->getSlot($command);
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn(new Response\Error("MOVED $slot 127.0.0.1:6380"));
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn('foobar');
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->setRetryInterval(1000);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        $start = microtime(true);
+
+        // Backing off would wait for at least the 100ms cap.
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+        $this->assertLessThan(0.05, microtime(true) - $start);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testChainedMovedResponsesBackOffExponentially(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $slot = (new Cluster\RedisStrategy())->getSlot($command);
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn(new Response\Error("MOVED $slot 127.0.0.1:6380"));
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturnOnConsecutiveCalls(new Response\Error("MOVED $slot 127.0.0.1:6379"), 'foobar');
+
+        $cluster = new RedisCluster($this->createMock(FactoryInterface::class), new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->setRetryInterval(20);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        $start = microtime(true);
+
+        // Three redirections: the first one is followed right away, then 20ms and 40ms.
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+        $this->assertGreaterThanOrEqual(0.06, microtime(true) - $start);
     }
 
     /**
