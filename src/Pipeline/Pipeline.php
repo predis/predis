@@ -27,6 +27,7 @@ use Predis\Connection\Replication\SentinelReplication;
 use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Observability\OTelConfig;
+use Predis\PredisException;
 use Predis\Replication\RoleException;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
@@ -228,10 +229,20 @@ class Pipeline implements ClientContextInterface
                 if ($response instanceof ErrorResponseInterface
                     && strpos($response->getMessage(), 'READONLY') === 0
                 ) {
-                    $connection->querySentinel();
-                    // Re-pin the pipeline to the refreshed master: this also
-                    // disconnects the socket still open to the demoted one.
-                    $connection->switchToMaster();
+                    // The pipeline has already completed and its responses must
+                    // reach the caller, so the best-effort refresh must not
+                    // throw: with no Sentinel reachable, or with the refreshed
+                    // master refusing the connection, the responses would be
+                    // lost behind the exception. The next pipeline re-resolves
+                    // the topology through getConnection() instead.
+                    try {
+                        $connection->querySentinel();
+                        // Re-pin the pipeline to the refreshed master: this also
+                        // disconnects the socket still open to the demoted one.
+                        $connection->switchToMaster();
+                    } catch (PredisException $ignored) {
+                        // Refresh failed: keep the completed responses.
+                    }
                     break;
                 }
             }
