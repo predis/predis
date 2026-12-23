@@ -439,7 +439,8 @@ class FTHYBRID_Test extends PredisCommandTestCase
                     ->as('vsim_score');
             })
             ->params([
-                'vector' => 'abcd1234efgh5678',
+                // Nearest items are item:0, item:1 and item:2, in this order.
+                'vector' => VectorUtility::toBlob([1, 2, 7, 8]),
             ]);
 
         $response = $redis->fthybrid('idx', $query);
@@ -485,7 +486,8 @@ class FTHYBRID_Test extends PredisCommandTestCase
                     ->as('combine_score');
             })
             ->params([
-                'vector' => 'abcd1234efgh5678',
+                // Nearest items are item:0, item:1 and item:2, in this order.
+                'vector' => VectorUtility::toBlob([1, 2, 7, 8]),
             ]);
 
         $response = $redis->fthybrid('idx', $query);
