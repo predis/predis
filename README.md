@@ -454,9 +454,12 @@ would leave the rest of the transaction unchecked on the node that still serves 
 migration has finished.
 
 ```php
-$redis = $this->getClient();
+$redis = new Predis\Client(
+    ['tcp://127.0.0.1:7000', 'tcp://127.0.0.1:7001', 'tcp://127.0.0.1:7002'],
+    ['cluster' => 'redis']
+);
 
-$response = $redis->transaction(function (MultiExec $tx) {
+$response = $redis->transaction(function (Predis\Transaction\MultiExec $tx) {
     $tx->set('{foo}foo', 'value');
     $tx->set('{foo}bar', 'value');
     $tx->set('{foo}baz', 'value');
@@ -1057,7 +1060,7 @@ $client = new Predis\Client(['read_write_timeout' => 0, 'protocol' => 3]);
 // Create push notifications consumer.
 // Provides callback where current consumer subscribes to few channels before
 // enter the loop.
-$push = $client->push(function (ClientInterface $client) {
+$push = $client->push(function (Predis\ClientInterface $client) {
     $response = $client->subscribe('channel', 'control');
     $status = ($response[2] === 1) ? 'OK' : 'FAILED';
     echo "Channel subscription status: {$status}\n";
@@ -1078,8 +1081,8 @@ $messages = [];
 $dispatcher = new Predis\Consumer\Push\DispatcherLoop($push);
 
 $dispatcher->attachCallback(
-    PushResponseInterface::MESSAGE_DATA_TYPE,
-    static function (array $payload, DispatcherLoopInterface $dispatcher) {
+    Predis\Consumer\Push\PushResponseInterface::MESSAGE_DATA_TYPE,
+    static function (array $payload, Predis\Consumer\DispatcherLoopInterface $dispatcher) {
         global $messages;
         [$channel, $message] = $payload;
 
