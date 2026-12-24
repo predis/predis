@@ -96,7 +96,7 @@ class PEXPIRETIME_Test extends PredisCommandTestCase
     public function testReturnsCorrectExpirationTimeForGivenKey(): void
     {
         $redis = $this->getClient();
-        $expirationTime = time() * 1000 + 1000;
+        $expirationTime = time() * 1000 + 10000;
 
         $redis->set('key', 'value');
         $redis->set('key1', 'value');
@@ -115,7 +115,7 @@ class PEXPIRETIME_Test extends PredisCommandTestCase
     public function testReturnsCorrectExpirationTimeForGivenKeyResp3(): void
     {
         $redis = $this->getResp3Client();
-        $expirationTime = time() * 1000 + 1000;
+        $expirationTime = time() * 1000 + 10000;
 
         $redis->set('key', 'value');
         $redis->set('key1', 'value');
