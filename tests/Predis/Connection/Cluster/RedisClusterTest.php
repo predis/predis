@@ -19,11 +19,13 @@ use Predis\Command;
 use Predis\Connection;
 use Predis\Connection\FactoryInterface;
 use Predis\Connection\Parameters;
+use Predis\Connection\Resource\Stream;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Connection\StreamConnection;
 use Predis\Response;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
+use Predis\TimeoutException;
 use PredisTestCase;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -2441,5 +2443,149 @@ class RedisClusterTest extends PredisTestCase
         }
 
         $cluster->write($command->serializeCommand());
+    }
+
+    /**
+     * Regression test for GH-1799: RedisCluster::read() must skip disconnected
+     * nodes without opening them and skip connected idle nodes without blocking,
+     * reading from the node that actually has a frame ready.
+     *
+     * @dataProvider clusterReadTimeoutProvider
+     * @group disconnected
+     */
+    public function testReadSkipsDisconnectedAndIdleNodesToReadReadyNode(array $parameters): void
+    {
+        $idlePair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $readyPair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($idlePair);
+        $this->assertIsArray($readyPair);
+
+        [$idleServer, $idleClient] = $idlePair;
+        [$readyServer, $readyClient] = $readyPair;
+
+        try {
+            $disconnectedFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $disconnectedFactory->expects($this->never())->method('createStream');
+            $node1 = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7000]), $disconnectedFactory);
+
+            $idleFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $idleFactory->expects($this->once())->method('createStream')->willReturn(new Stream($idleClient));
+            $node2 = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7001]), $idleFactory);
+            $node2->connect();
+
+            $readyFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $readyFactory->expects($this->once())->method('createStream')->willReturn(new Stream($readyClient));
+            $node3 = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7002]), $readyFactory);
+            $node3->connect();
+
+            fwrite($readyServer, "*3\r\n\$10\r\nssubscribe\r\n\$6\r\nchan:a\r\n:1\r\n");
+
+            $cluster = new RedisCluster(new Connection\Factory(), new Parameters($parameters));
+            $cluster->add($node1);
+            $cluster->add($node2);
+            $cluster->add($node3);
+
+            $this->assertSame(['ssubscribe', 'chan:a', 1], $cluster->read());
+            $this->assertFalse($node1->isConnected());
+        } finally {
+            $node2->disconnect();
+            $node3->disconnect();
+            foreach ([$idleServer, $readyServer] as $resource) {
+                if (is_resource($resource)) {
+                    fclose($resource);
+                }
+            }
+        }
+    }
+
+    public function clusterReadTimeoutProvider(): array
+    {
+        return [
+            'no deadline' => [[]],
+            'finite deadline' => [['read_write_timeout' => 1]],
+        ];
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadSurfacesConnectionExceptionWhenPeerClosesAtEof(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+        $stream = new Stream($client);
+
+        try {
+            $factory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $factory->expects($this->once())->method('createStream')->willReturn($stream);
+
+            $node = new StreamConnection(new Parameters(['host' => '127.0.0.1', 'port' => 7001]), $factory);
+            $node->connect();
+
+            fclose($server);
+            $server = null;
+
+            // Mark feof() on the underlying stream to simulate a peer that closed
+            // before RedisCluster::read() polls it.
+            try {
+                $stream->read(-1);
+            } catch (RuntimeException $e) {
+                // Expected EOF read.
+            }
+            $this->assertTrue($stream->eof());
+
+            $cluster = new RedisCluster(new Connection\Factory(), new Parameters(['read_write_timeout' => 0.05]));
+            $cluster->add($node);
+
+            $this->expectException(Connection\ConnectionException::class);
+            $cluster->read();
+        } finally {
+            $node->disconnect();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadThrowsTimeoutExceptionWhenReadWriteTimeoutElapses(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $this->assertIsArray($pair);
+
+        [$server, $client] = $pair;
+
+        try {
+            $factory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+            $factory->expects($this->once())->method('createStream')->willReturn(new Stream($client));
+
+            $node = new StreamConnection(
+                new Parameters(['host' => '127.0.0.1', 'port' => 7001, 'read_write_timeout' => 0.05]),
+                $factory
+            );
+            $node->connect();
+
+            $cluster = new RedisCluster(new Connection\Factory(), new Parameters(), null, 500000);
+            $cluster->add($node);
+
+            $start = microtime(true);
+
+            try {
+                $cluster->read();
+                $this->fail('Expected TimeoutException after read_write_timeout.');
+            } catch (TimeoutException $e) {
+                $this->assertSame($node, $e->getConnection());
+                $this->assertLessThan(0.4, microtime(true) - $start);
+            }
+        } finally {
+            $node->disconnect();
+            if (is_resource($server)) {
+                fclose($server);
+            }
+        }
     }
 }

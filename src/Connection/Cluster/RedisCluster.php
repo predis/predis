@@ -30,6 +30,7 @@ use Predis\Connection\NodeConnectionInterface;
 use Predis\Connection\ParametersInterface;
 use Predis\Connection\RelayFactory;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\StreamConnection;
 use Predis\NotSupportedException;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Response\Error as ErrorResponse;
@@ -860,18 +861,92 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
      * Loop over connections until there's data to read.
      *
      * @return mixed
+     * @throws ClientException|TimeoutException
      */
     public function read()
     {
+        [$timeout, $timeoutConnection] = $this->resolveReadWriteTimeout();
+        $deadline = $timeout !== null ? microtime(true) + $timeout : null;
+
         while (true) {
             foreach ($this->pool as $connection) {
                 if ($connection->hasDataToRead()) {
+                    if ($deadline !== null && $connection instanceof StreamConnection) {
+                        return $connection->readWithDeadline($deadline);
+                    }
+
                     return $connection->read();
                 }
             }
 
-            usleep($this->readTimeout);
+            if ($deadline !== null) {
+                $remaining = $deadline - microtime(true);
+
+                if ($remaining <= 0) {
+                    if ($timeoutConnection !== null) {
+                        throw new TimeoutException($timeoutConnection);
+                    }
+
+                    throw new ClientException('No connections available in the pool.');
+                }
+
+                $sleep = min($this->readTimeout, (int) ceil($remaining * 1000000));
+            } else {
+                $sleep = $this->readTimeout;
+            }
+
+            if ($sleep > 0) {
+                usleep($sleep);
+            }
         }
+    }
+
+    /**
+     * Resolves the effective positive read/write timeout (in seconds) and
+     * associated connection for cluster polling reads, or [null, null] when
+     * no finite timeout is configured.
+     *
+     * @return array{0: float|null, 1: NodeConnectionInterface|null}
+     */
+    private function resolveReadWriteTimeout(): array
+    {
+        $clusterTimeout = isset($this->connectionParameters->read_write_timeout)
+            ? (float) $this->connectionParameters->read_write_timeout
+            : null;
+
+        $connected = [];
+        foreach ($this->pool as $connection) {
+            if ($connection->isConnected()) {
+                $connected[] = $connection;
+            }
+        }
+
+        $candidates = $connected ?: $this->pool;
+        $timeout = null;
+        $timeoutConnection = null;
+
+        foreach ($candidates as $connection) {
+            $nodeParameters = $connection->getParameters();
+
+            if (isset($nodeParameters->read_write_timeout)) {
+                $candidate = (float) $nodeParameters->read_write_timeout;
+            } elseif ($clusterTimeout !== null) {
+                $candidate = $clusterTimeout;
+            } else {
+                continue;
+            }
+
+            if ($candidate > 0 && ($timeout === null || $candidate < $timeout)) {
+                $timeout = $candidate;
+                $timeoutConnection = $connection;
+            }
+        }
+
+        if ($timeout === null && $clusterTimeout !== null && $clusterTimeout > 0 && !$this->pool) {
+            return [$clusterTimeout, null];
+        }
+
+        return [$timeout, $timeoutConnection];
     }
 
     /**
