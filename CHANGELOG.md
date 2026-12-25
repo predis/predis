@@ -5,7 +5,12 @@
 - Added support for OpenTelemetry metrics export (#1785)
 - Added 44 commands to `ClusterStrategy` that could not be used with clusters, including `GETDEL`, `GETEX`, `LMOVE`, `RENAME`, `SMISMEMBER`, `ZPOPMIN`, `GEOSEARCH` and `FCALL` (#1822)
 
+### Changed
+- Handle warnings from opening connections and TLS handshakes with a local error handler instead of `@`, so they no longer reach the application's error handler, and include the OpenSSL error in the exception of a failed TLS handshake (#1770)
+
 ### Fixed
+- Fixed `CLIENT LIST` values containing `=` being cut off at the first `=` (#1770)
+- Fixed a fractional `read_write_timeout` raising an implicit float to int conversion deprecation on PHP 8.1+ (#1770)
 - Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit or backoff, and retrying `-READONLY` on the node that sent it (#1810)
 - Fixed `user` and `pass` query parameters of `redis://` and `rediss://` URIs overriding the credentials in the URI, being decoded twice and failing on array values (#1817)
 - Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
