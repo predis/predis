@@ -44,6 +44,7 @@ use Predis\Command\CommandInterface;
 use Predis\Command\Container\ACL;
 use Predis\Command\Container\BLESS;
 use Predis\Command\Container\CLIENT;
+use Predis\Command\Container\CLUSTER;
 use Predis\Command\Container\FUNCTIONS;
 use Predis\Command\Container\HIMPORT;
 use Predis\Command\Container\HOTKEYS;
@@ -74,6 +75,8 @@ use Predis\Response\Status;
  * @method int               delex(string $key, string $flag, $flagValue)
  * @method string            digest(string $key)
  * @method string|null       dump(string $key)
+ * @method mixed             restore(string $key, int $ttl, string $value, string ...$modifiers)
+ * @method mixed             migrate(string $host, int $port, string $key, int $destinationDb, int $timeout, array|string ...$options)
  * @method int               exists(string $key)
  * @method int               expire(string $key, int $seconds, string $expireOption = '')
  * @method int               expireat(string $key, int $timestamp, string $expireOption = '')
@@ -185,6 +188,7 @@ use Predis\Response\Status;
  * @method int               getbit(string $key, $offset)
  * @method int|null          getex(string $key, $modifier = '', $value = false)
  * @method string            getrange(string $key, $start, $end)
+ * @method string            substr(string $key, $start, $end)
  * @method string            getdel(string $key)
  * @method string|null       getset(string $key, $value)
  * @method int               incr(string $key)
@@ -303,6 +307,7 @@ use Predis\Response\Status;
  * @method array             ssubscribe(string ...$shardChannels)
  * @method array             sttl(string $key, array $members)
  * @method array             subscribe(string ...$channels)
+ * @method array             psubscribe(string ...$patterns)
  * @method string[]          sunion(array|string $keys)
  * @method int               sunioncard(array $keys, bool $approx = false, int $limit = 0)
  * @method int               sunionstore(string $destination, array|string $keys)
@@ -414,6 +419,7 @@ use Predis\Response\Status;
  * @method Pipeline|array    pipeline(mixed ...$arguments)
  * @method mixed             unwatch()
  * @method array             unsubscribe(string ...$channels)
+ * @method array             punsubscribe(string ...$patterns)
  * @method bool              vadd(string $key, string|array $vector, string $elem, int $dim = null, bool $cas = false, string $quant = VADD::QUANT_DEFAULT, int $bef = null, string|array $attributes = null, int $numlinks = null)
  * @method int               vcard(string $key)
  * @method int               vdim(string $key)
@@ -438,6 +444,7 @@ use Predis\Response\Status;
  * @method string            echo(string $message)
  * @method mixed             ping(?string $message = null)
  * @method mixed             select(int $database)
+ * @method mixed             quit()
  * @method mixed             bgrewriteaof()
  * @method mixed             bgsave()
  * @method mixed             config($subcommand, $argument = null)
@@ -464,6 +471,7 @@ use Predis\Response\Status;
  * Container commands
  * @property BLESS     $bless
  * @property CLIENT    $client
+ * @property CLUSTER   $cluster
  * @property HIMPORT   $himport
  * @property HOTKEYS   $hotkeys
  * @property FUNCTIONS $function

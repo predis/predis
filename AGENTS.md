@@ -18,6 +18,9 @@ When adding a command, follow the existing conventions and update these places:
   tests for RESP2 and RESP3 with the appropriate `@requiresRedisVersion`.
 - **Changelog:** Add an entry under `Added` at the top of `CHANGELOG.md`.
 
+`tests/Predis/Command/CommandChecklistTest.php` checks these steps for every
+command class, and its connected tests compare them with `COMMAND INFO`.
+
 Run relevant tests with `vendor/bin/phpunit --exclude-group connected`.
 Run connected tests against a disposable Redis instance that supports the
 command; see `tests/README.md` for setup.
