@@ -17,6 +17,7 @@
 - Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
 - Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
 - Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
+- Fixed `LPUSH`, `LPUSHX`, `RPUSH` and `RPUSHX` annotations to accept a single string and variadic values in addition to an array (#1669)
 
 ## v3.8.2 (2026-12-18)
 ### Changed
