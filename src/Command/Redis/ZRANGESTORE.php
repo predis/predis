@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 use Predis\Command\Traits\By\ByLexByScore;
 use Predis\Command\Traits\Limit\Limit;
 use Predis\Command\Traits\Rev;
@@ -53,5 +53,13 @@ class ZRANGESTORE extends RedisCommand
 
         $this->setLimitArguments($arguments);
         $this->filterArguments();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForFirstTwoArguments($prefix);
     }
 }

@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 /**
  * @group commands
  * @group realm-keys
@@ -57,6 +59,36 @@ class PEXPIRETIME_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $actualArguments = ['key'];
+        $prefix = 'prefix:';
+        $expectedArguments = ['prefix:key'];
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPrefixKeysWithoutArguments(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame([], $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @return void
      * @requiresRedisVersion >= 7.0.0
@@ -64,7 +96,7 @@ class PEXPIRETIME_Test extends PredisCommandTestCase
     public function testReturnsCorrectExpirationTimeForGivenKey(): void
     {
         $redis = $this->getClient();
-        $expirationTime = time() * 1000 + 1000;
+        $expirationTime = time() * 1000 + 10000;
 
         $redis->set('key', 'value');
         $redis->set('key1', 'value');
@@ -83,7 +115,7 @@ class PEXPIRETIME_Test extends PredisCommandTestCase
     public function testReturnsCorrectExpirationTimeForGivenKeyResp3(): void
     {
         $redis = $this->getResp3Client();
-        $expirationTime = time() * 1000 + 1000;
+        $expirationTime = time() * 1000 + 10000;
 
         $redis->set('key', 'value');
         $redis->set('key1', 'value');

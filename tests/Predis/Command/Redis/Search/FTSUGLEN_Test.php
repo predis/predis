@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis\Search;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\PredisCommandTestCase;
 
 /**
@@ -59,8 +60,20 @@ class FTSUGLEN_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments(['key']);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame(['prefix:key'], $command->getArguments());
+    }
+
+    /**
      * @group connected
-     * @group relay-resp3
      * @return void
      * @requiresRediSearchVersion >= 1.0.0
      */

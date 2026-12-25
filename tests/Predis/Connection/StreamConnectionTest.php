@@ -19,8 +19,13 @@ use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushResponse;
+use Predis\Observability\MetricsConfig;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 use Predis\Protocol\ProtocolException;
 use Predis\Response\Error as ErrorResponse;
+use Predis\Response\ServerException;
+use Predis\Response\Status;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 
@@ -61,9 +66,6 @@ class StreamConnectionTest extends PredisConnectionTestCase
      */
     public function testThrowsExceptionOnInitializationCommandFailure(): void
     {
-        $this->expectException('Predis\Connection\ConnectionException');
-        $this->expectExceptionMessage('Failed: ERR invalid DB index [tcp://127.0.0.1:6379]');
-
         $cmdSelect = RawCommand::create('SELECT', '1000');
 
         /** @var NodeConnectionInterface|MockObject */
@@ -82,7 +84,15 @@ class StreamConnectionTest extends PredisConnectionTestCase
             );
 
         $connection->addConnectCommand($cmdSelect);
-        $connection->connect();
+
+        try {
+            $connection->connect();
+            $this->fail('Expected a ConnectionException');
+        } catch (ConnectionException $exception) {
+            $this->assertSame('Failed: ERR invalid DB index [tcp://127.0.0.1:6379]', $exception->getMessage());
+            $this->assertInstanceOf(ServerException::class, $exception->getPrevious());
+            $this->assertSame('ERR invalid DB index', $exception->getPrevious()->getMessage());
+        }
     }
 
     /**
@@ -153,6 +163,110 @@ class StreamConnectionTest extends PredisConnectionTestCase
         $connection->addConnectCommand($command3);
 
         $connection->connect();
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testSessionCommandsAreRegisteredReplacedAndRemovable(): void
+    {
+        $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
+        $prepare1 = new RawCommand('HIMPORT', ['PREPARE', 'fs1', 'a']);
+        $prepare1Replaced = new RawCommand('HIMPORT', ['PREPARE', 'fs1', 'a', 'b']);
+        $prepare2 = new RawCommand('HIMPORT', ['PREPARE', 'fs2', 'c']);
+
+        $connection->addSessionCommand('himport:fs1', $prepare1);
+        $connection->addSessionCommand('himport:fs2', $prepare2);
+        $this->assertSame(
+            ['himport:fs1' => $prepare1, 'himport:fs2' => $prepare2],
+            $connection->getSessionCommands()
+        );
+
+        // Last registration under a key wins (mirrors server silent-replace).
+        $connection->addSessionCommand('himport:fs1', $prepare1Replaced);
+        $this->assertSame($prepare1Replaced, $connection->getSessionCommands()['himport:fs1']);
+
+        $connection->removeSessionCommand('himport:fs1');
+        $this->assertSame(['himport:fs2' => $prepare2], $connection->getSessionCommands());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRemoveSessionCommandsByPrefix(): void
+    {
+        $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
+        $connection->addSessionCommand('himport:fs1', new RawCommand('HIMPORT', ['PREPARE', 'fs1', 'a']));
+        $connection->addSessionCommand('himport:fs2', new RawCommand('HIMPORT', ['PREPARE', 'fs2', 'b']));
+        $connection->addSessionCommand('other:key', new RawCommand('PING'));
+
+        $connection->removeSessionCommandsByPrefix('himport:');
+
+        $this->assertSame(['other:key'], array_keys($connection->getSessionCommands()));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testSessionCommandsAreNotSerialized(): void
+    {
+        $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
+        $connection->addSessionCommand('himport:fs1', new RawCommand('HIMPORT', ['PREPARE', 'fs1', 'a']));
+
+        $this->assertNotContains('sessionCommands', $connection->__sleep());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReplaysSessionCommandsOnConnect(): void
+    {
+        $prepare = new RawCommand('HIMPORT', ['PREPARE', 'fs1', 'a', 'b']);
+
+        $connection = $this->getMockBuilder(StreamConnection::class)
+            ->onlyMethods(['createResource', 'write', 'read'])
+            ->setConstructorArgs([new Parameters()])
+            ->getMock();
+        $connection->method('createResource')->willReturn($this->mockStream);
+        $connection
+            ->expects($this->once())
+            ->method('write')
+            ->with($prepare->serializeCommand());
+        $connection
+            ->expects($this->once())
+            ->method('read')
+            ->willReturn(Status::get('OK'));
+
+        $connection->addSessionCommand('himport:fs1', $prepare);
+        $connection->connect();
+
+        // Kept for future reconnects after a successful replay.
+        $this->assertArrayHasKey('himport:fs1', $connection->getSessionCommands());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDropsSessionCommandOnErrorReplyWithoutTearingDownConnection(): void
+    {
+        $prepare = new RawCommand('HIMPORT', ['PREPARE', 'fs1', 'a']);
+
+        $connection = $this->getMockBuilder(StreamConnection::class)
+            ->onlyMethods(['createResource', 'write', 'read'])
+            ->setConstructorArgs([new Parameters()])
+            ->getMock();
+        $connection->method('createResource')->willReturn($this->mockStream);
+        $connection->method('write');
+        $connection
+            ->method('read')
+            ->willReturn(new ErrorResponse('ERR no such fieldset'));
+
+        $connection->addSessionCommand('himport:fs1', $prepare);
+        $connection->connect();
+
+        // The failed session command is dropped, but the connection stays usable.
+        $this->assertTrue($connection->isConnected());
+        $this->assertArrayNotHasKey('himport:fs1', $connection->getSessionCommands());
     }
 
     /**
@@ -660,6 +774,16 @@ class StreamConnectionTest extends PredisConnectionTestCase
                 ],
                 ['orange', 'apple', true, 100, 999],
             ],
+            'set_with_duplicates' => [
+                3,
+                [[-1], [-1], [-1]],
+                [
+                    "~2\r\n+orange\r\n+orange\r\n",
+                    "+orange\r\n",
+                    "+orange\r\n",
+                ],
+                ['orange', 'orange'],
+            ],
             'push' => [
                 4,
                 [[-1], [-1], [-1], [-1]],
@@ -677,6 +801,48 @@ class StreamConnectionTest extends PredisConnectionTestCase
     // ******************************************************************** //
     // ---- INTEGRATION TESTS --------------------------------------------- //
     // ******************************************************************** //
+
+    /**
+     * @group connected
+     */
+    public function testGetPeerNameReturnsAddressOfLastConnectedServer(): void
+    {
+        $connection = $this->createConnection();
+
+        $this->assertNull($connection->getPeerName());
+
+        $connection->connect();
+        $peerName = $connection->getPeerName();
+
+        $this->assertStringEndsWith(':' . constant('REDIS_SERVER_PORT'), $peerName);
+
+        $connection->disconnect();
+
+        $this->assertSame($peerName, $connection->getPeerName());
+    }
+
+    /**
+     * @group connected
+     */
+    public function testPeerNameIsReadOnConnectWhenMetricsAreEnabled(): void
+    {
+        if (!interface_exists('OpenTelemetry\API\Metrics\MeterProviderInterface')) {
+            $this->markTestSkipped('The OpenTelemetry API is not installed.');
+        }
+
+        ObservabilityInstance::getInstance()->init(new OTelConfig(new MetricsConfig(['enabled' => true])));
+
+        try {
+            $connection = $this->createConnection();
+            $connection->connect();
+            // What happens when the first operation fails: the socket is closed before the error is recorded.
+            $connection->disconnect();
+
+            $this->assertStringEndsWith(':' . constant('REDIS_SERVER_PORT'), $connection->getPeerName());
+        } finally {
+            ObservabilityInstance::getInstance()->init(new OTelConfig());
+        }
+    }
 
     /**
      * @group connected

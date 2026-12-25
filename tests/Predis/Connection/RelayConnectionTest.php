@@ -12,16 +12,23 @@
 
 namespace Predis\Connection;
 
+use ArgumentCountError;
 use PHPUnit\Framework\MockObject\MockObject;
+use Predis\Client;
 use Predis\ClientException;
+use Predis\Command\Argument\Stream\XInfoStreamOptions;
 use Predis\Command\RawCommand;
+use Predis\Command\Redis\EXEC;
+use Predis\CommunicationException;
 use Predis\NotSupportedException;
 use Predis\Response\Error as ErrorResponse;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
+use Predis\Transaction\MultiExec;
 use PredisTestCase;
 use ReflectionClass;
 use Relay\Exception as RelayException;
 use Relay\Relay;
+use TypeError;
 
 /**
  * @group ext-relay
@@ -97,16 +104,46 @@ class RelayConnectionTest extends PredisTestCase
     {
         $this->mockClient
             ->expects($this->once())
-            ->method('isConnected')
-            ->withAnyParameters()
-            ->willReturn(true);
-
-        $this->mockClient
-            ->expects($this->once())
             ->method('close')
             ->withAnyParameters();
 
         $this->connection->disconnect();
+    }
+
+    /**
+     * @group disconnected
+     * @return void
+     */
+    public function testDisconnectIgnoresExceptionsOfAClosedConnection(): void
+    {
+        $this->mockClient
+            ->expects($this->once())
+            ->method('close')
+            ->willThrowException(new RelayException('Server closed the connection (RELAY_ERR_EOF; relay.c:5274)'));
+
+        $this->connection->disconnect();
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider lostConnectionErrors
+     * @return void
+     */
+    public function testOnCommandErrorReturnsConnectionExceptionForALostConnection(string $message): void
+    {
+        $exception = $this->connection->onCommandError(new RelayException($message), RawCommand::create('GET', 'key'));
+
+        $this->assertInstanceOf(ConnectionException::class, $exception);
+        $this->assertSame($message, $exception->getMessage());
+        $this->assertSame($this->connection, $exception->getConnection());
+    }
+
+    public function lostConnectionErrors(): array
+    {
+        return [
+            ['Server closed the connection (RELAY_ERR_EOF; relay.c:5274)'],
+            ['Not connected (RELAY_ERR_IO; relay.c:5207)'],
+        ];
     }
 
     /**
@@ -156,12 +193,78 @@ class RelayConnectionTest extends PredisTestCase
         $this->mockClient
             ->expects($this->once())
             ->method('AUTH')
-            ->with('foo', 'bar')
+            ->with(['foo', 'bar'])
             ->willReturn(true);
 
         $response = $this->connection->executeCommand(new RawCommand('AUTH', ['foo', 'bar']));
 
         $this->assertTrue($response);
+    }
+
+    /**
+     * @group disconnected
+     * @return void
+     */
+    public function testExecuteSelectOnClient(): void
+    {
+        $this->mockClient
+            ->expects($this->once())
+            ->method('isConnected')
+            ->withAnyParameters()
+            ->willReturn(true);
+
+        $this->mockClient
+            ->expects($this->once())
+            ->method('SELECT')
+            ->with(1)
+            ->willReturn(true);
+
+        $response = $this->connection->executeCommand(new RawCommand('SELECT', [1]));
+
+        $this->assertTrue($response);
+    }
+
+    /**
+     * @group disconnected
+     * @return void
+     */
+    public function testExecuteSelectReturnsErrorResponseOnNonIntegerDatabase(): void
+    {
+        $this->mockClient
+            ->expects($this->once())
+            ->method('isConnected')
+            ->withAnyParameters()
+            ->willReturn(true);
+
+        $this->mockClient
+            ->method('SELECT')
+            ->willThrowException(new TypeError('Argument #1 ($db) must be of type int, string given'));
+
+        $response = $this->connection->executeCommand(new RawCommand('SELECT', ['x']));
+
+        $this->assertInstanceOf(ErrorResponse::class, $response);
+        $this->assertSame('ERR value is not an integer or out of range', (string) $response);
+    }
+
+    /**
+     * @group disconnected
+     * @return void
+     */
+    public function testExecuteSelectDoesNotHideArgumentCountError(): void
+    {
+        $this->mockClient
+            ->expects($this->once())
+            ->method('isConnected')
+            ->withAnyParameters()
+            ->willReturn(true);
+
+        $this->mockClient
+            ->method('SELECT')
+            ->willThrowException(new ArgumentCountError('Too few arguments'));
+
+        $this->expectException(ArgumentCountError::class);
+
+        $this->connection->executeCommand(new RawCommand('SELECT', []));
     }
 
     /**
@@ -381,6 +484,63 @@ class RelayConnectionTest extends PredisTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider execFailures
+     * @param mixed $expected
+     */
+    public function testExecuteExecReturnsNullOnlyWhenAbortedByWatch(string $method, string $message, $expected): void
+    {
+        $this->mockClient
+            ->method('isConnected')
+            ->willReturn(true);
+
+        $this->mockClient
+            ->expects($this->once())
+            ->method($method)
+            ->willThrowException(new RelayException($message, 14));
+
+        $response = $this->connection->executeCommand($method === 'exec' ? new EXEC() : RawCommand::create('GET', 'key'));
+
+        if ($expected === null) {
+            $this->assertNull($response);
+        } else {
+            $this->assertInstanceOf(ErrorResponse::class, $response);
+            $this->assertSame($expected, $response->getMessage());
+        }
+    }
+
+    public function execFailures(): array
+    {
+        $watch = 'Transaction failed (RELAY_ERR_REDIS; commands.c:16733)';
+        $execabort = 'EXECABORT Transaction discarded because of previous errors. (RELAY_ERR_REDIS; commands.c:17075)';
+
+        return [
+            'EXEC aborted by WATCH' => ['exec', $watch, null],
+            'EXEC rejected by the server' => ['exec', $execabort, $execabort],
+            'same message on another command' => ['rawCommand', $watch, $watch],
+        ];
+    }
+
+    /**
+     * @group connected
+     */
+    public function testWatchAbortedTransactionKeepsTheConnection(): void
+    {
+        $client = $this->createClient(null, ['connections' => 'relay']);
+        $other = $this->createClient(null, null, false);
+        $id = $client->client('ID');
+
+        $client->watch('key');
+        $other->set('key', 'other');
+        $client->multi();
+        $client->set('key', 'mine');
+
+        $this->assertNull($client->exec());
+        $this->assertSame('other', $client->get('key'));
+        $this->assertEquals($id, $client->client('ID'));
+    }
+
+    /**
      * @group connected
      */
     public function testExecuteCommandReturnsErrorResponseWhenItIsThrownByRelay(): void
@@ -414,6 +574,8 @@ class RelayConnectionTest extends PredisTestCase
         $response = $connection->executeCommand($cmdSelect);
 
         $this->assertInstanceOf(ErrorResponseInterface::class, $response);
+        $this->assertInstanceOf(ErrorResponse::class, $response);
+        $this->assertSame('RELAY_ERR_REDIS', (string) $response);
     }
 
     /**
@@ -457,10 +619,170 @@ class RelayConnectionTest extends PredisTestCase
 
     /**
      * @group connected
+     * @dataProvider packingProvider
+     */
+    public function testExplicitPackingWorksForCommandsAndRawCalls(array $options, $value): void
+    {
+        $client = $this->createClient($options, ['connections' => 'relay', 'prefix' => 'packed:']);
+        $packed = $client->pack($value);
+
+        $this->assertSame('OK', $client->set('normal', $packed));
+        $this->assertSame($packed, $client->get('normal'));
+        $this->assertSame($value, $client->unpack($client->get('normal')));
+
+        $this->assertSame('OK', $client->executeRaw(['SET', 'raw', $packed]));
+        $this->assertSame($packed, $client->executeRaw(['GET', 'raw']));
+        $this->assertSame($value, $client->unpack($client->executeRaw(['GET', 'raw'])));
+        $this->assertNull($client->executeRaw(['GET', 'packed:raw']));
+
+        $responses = $client->pipeline(static function ($pipe) use ($packed) {
+            $pipe->set('pipeline', $packed);
+            $pipe->get('pipeline');
+        });
+        $this->assertSame($packed, $responses[1]);
+        $this->assertSame($value, $client->unpack($responses[1]));
+
+        $responses = $client->transaction(static function ($tx) use ($packed) {
+            $tx->set('transaction', $packed);
+            $tx->get('transaction');
+        });
+        $this->assertSame($packed, $responses[1]);
+        $this->assertSame($value, $client->unpack($responses[1]));
+    }
+
+    public function packingProvider(): array
+    {
+        return [
+            'serialization' => [['serializer' => 'php'], ['author' => 'Picard']],
+            'compression' => [['compression' => 'lzf'], str_repeat('Make it so. ', 100)],
+            'serialization and compression' => [
+                ['serializer' => 'php', 'compression' => 'lzf'],
+                ['author' => 'Picard', 'quote' => str_repeat('Make it so. ', 100)],
+            ],
+        ];
+    }
+
+    /**
+     * @group connected
+     */
+    public function testRawServerErrorReturnsMessageWithoutThrowing(): void
+    {
+        $client = $this->createClient(null, ['connections' => 'relay']);
+        $client->set('key', 'string');
+
+        $response = $client->executeRaw(['LPUSH', 'key', 'value'], $error);
+
+        $this->assertTrue($error);
+        $this->assertStringStartsWith('WRONGTYPE', $response);
+        $this->assertStringNotContainsString('Stack trace:', $response);
+    }
+
+    /**
+     * @group connected
+     */
+    public function testRawAclAuthenticationAndReconnect(): void
+    {
+        $client = new Client($this->getParameters(['username' => 'default']), ['connections' => 'relay']);
+
+        $this->assertSame('PONG', $client->ping());
+        $this->assertTrue($client->executeRaw(['AUTH', 'default', constant('REDIS_PASSWORD')]));
+        $client->disconnect();
+        $this->assertSame('PONG', $client->ping());
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testXinfoMatchesStreamConnectionReplies(): void
+    {
+        $relay = $this->createClient(null, ['connections' => 'relay']);
+        $stream = new Client($this->getParameters());
+
+        $relay->xadd('stream', ['field' => 'value'], '1-0');
+        $relay->xgroup->create('stream', 'group', '0');
+        $relay->xreadgroup('group', 'consumer', 1, null, false, 'stream', '>');
+
+        $this->assertSame($stream->xinfo->groups('stream'), $relay->xinfo->groups('stream'));
+        $this->assertSame(
+            $stream->xinfo->stream('stream', (new XInfoStreamOptions())->full(5)),
+            $relay->xinfo->stream('stream', (new XInfoStreamOptions())->full(5))
+        );
+
+        $expected = $stream->xinfo->consumers('stream', 'group');
+        $actual = $relay->xinfo->consumers('stream', 'group');
+        $withoutTiming = static function (array $consumers) {
+            return array_map(static function (array $consumer) {
+                unset($consumer['idle'], $consumer['inactive']);
+
+                return $consumer;
+            }, $consumers);
+        };
+
+        $this->assertSame($withoutTiming($expected), $withoutTiming($actual));
+    }
+
+    /**
+     * @group connected
+     */
+    public function testClientReconnectsAfterDisconnect(): void
+    {
+        $client = new Client($this->getParameters(), ['connections' => 'relay']);
+
+        $this->assertEquals('PONG', $client->ping());
+        $client->disconnect();
+        $this->assertFalse($client->isConnected());
+
+        $this->assertEquals('PONG', $client->ping());
+        $this->assertTrue($client->isConnected());
+        $client->disconnect();
+    }
+
+    /**
+     * @group connected
+     */
+    public function testDisconnectAfterTheServerClosedTheConnection(): void
+    {
+        $client = new Client($this->getParameters(), ['connections' => 'relay']);
+        $admin = new Client($this->getParameters());
+        $admin->client('KILL', 'ID', $client->client('ID'));
+
+        $client->disconnect();
+
+        $this->assertEquals('PONG', $client->ping());
+    }
+
+    /**
+     * @group connected
+     */
+    public function testTransactionLosingItsConnectionLeavesTheClientUsable(): void
+    {
+        $client = new Client($this->getParameters(), ['connections' => 'relay']);
+        $admin = new Client($this->getParameters());
+        $admin->del('relay:lost-transaction');
+        $id = $client->client('ID');
+
+        try {
+            $client->transaction(static function (MultiExec $tx) use ($admin, $id) {
+                $tx->set('relay:lost-transaction', 'queued');
+                $admin->client('KILL', 'ID', $id);
+                $tx->set('relay:lost-transaction', 'queued');
+            });
+            $this->fail('Expected the lost connection to reach the caller.');
+        } catch (CommunicationException $exception) {
+            // NOOP
+        }
+
+        $this->assertEquals('PONG', $client->ping());
+        $this->assertNull($admin->get('relay:lost-transaction'));
+    }
+
+    /**
+     * @group connected
      */
     public function testGetResourceForcesConnection(): void
     {
-        $connection = new RelayConnection(new Parameters(), new Relay());
+        $connection = new RelayConnection($this->getParameters(), new Relay());
 
         $this->assertFalse($connection->isConnected());
         $connection->getResource();

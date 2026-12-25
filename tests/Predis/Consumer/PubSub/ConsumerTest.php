@@ -249,6 +249,22 @@ class ConsumerTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testReadsShardedMessageFromConnection(): void
+    {
+        $connection = $this->createMock(NodeConnectionInterface::class);
+        $connection->expects($this->once())->method('read')->willReturn(['smessage', 'channel:foo', 'hello']);
+
+        $pubsub = new PubSubConsumer(new Client($connection), ['ssubscribe' => 'channel:foo']);
+        $message = $pubsub->current();
+
+        $this->assertSame('smessage', $message->kind);
+        $this->assertSame('channel:foo', $message->channel);
+        $this->assertSame('hello', $message->payload);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testReadsPmessageFromConnection(): void
     {
         $rawmessage = ['pmessage', 'channel:*', 'channel:foo', 'message from channel'];
@@ -482,6 +498,60 @@ class ConsumerTest extends PredisTestCase
         $this->assertSame(['message1', 'message2', 'QUIT'], $messages);
         $this->assertFalse($pubsub->valid());
         $this->assertEquals('ECHO', $consumer->echo('ECHO'));
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 8.7.2
+     */
+    public function testPubSubSupportsSubkeyNotificationSubscription(): void
+    {
+        $messages = [];
+
+        $consumer = $this->createClient(['read_write_timeout' => 2]);
+        $consumer->connect();
+
+        $producer = $this->createClient(['read_write_timeout' => 2]);
+        $producer->connect();
+
+        // Save original notify-keyspace-events configuration
+        $previousConfig = $producer->config('GET', 'notify-keyspace-events');
+        $previousValue = $previousConfig['notify-keyspace-events'] ?? '';
+
+        try {
+            // Enable keyspace notification + subkey notifications
+            $producer->config('SET', 'notify-keyspace-events', 'KEASTIV');
+
+            $pubsub = new PubSubConsumer($consumer);
+            $pubsub->subscribe(
+                '__subkeyspace@0__:test:hash',
+                '__subkeyevent@0__:hset',
+                "__subkeyspaceitem@0__:test:hash\nfield",
+                '__subkeyspaceevent@0__:hset|test:hash'
+            );
+
+            // Wait until Redis has registered every subscription before publishing.
+            for ($i = 0; $i < 4; $i++) {
+                $this->assertSame('subscribe', $pubsub->current()->kind);
+            }
+
+            $producer->hset('test:hash', 'field', 'value');
+
+            foreach ($pubsub as $message) {
+                if ($message->kind !== 'message') {
+                    continue;
+                }
+
+                $messages[] = $message->payload;
+                $pubsub->stop();
+            }
+
+            $this->assertSameValues(['hset|5:field', '9:test:hash|5:field', 'hset', '5:field'], $messages);
+        } finally {
+            // Restore original notify-keyspace-events configuration
+            $producer->config('SET', 'notify-keyspace-events', $previousValue);
+        }
     }
 
     /**

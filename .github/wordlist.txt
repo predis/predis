@@ -56,3 +56,11 @@ invalidations
 Sharded
 sharded
 Valkey
+HIMPORT
+fieldset
+fieldsets
+failover
+OpenTelemetry
+Observability
+OTLP
+SDK

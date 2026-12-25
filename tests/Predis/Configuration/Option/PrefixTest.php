@@ -50,6 +50,22 @@ class PrefixTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testDoesNotCallStringNamingFunction(): void
+    {
+        $option = new Prefix();
+
+        /** @var OptionsInterface */
+        $options = $this->getMockBuilder('Predis\Configuration\OptionsInterface')->getMock();
+
+        $prefix = $option->filter($options, 'time');
+
+        $this->assertInstanceOf('Predis\Command\Processor\KeyPrefixProcessor', $prefix);
+        $this->assertSame('time', $prefix->getPrefix());
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testAcceptsCommandProcessorInstance(): void
     {
         $option = new Prefix();

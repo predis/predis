@@ -18,6 +18,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Predis\Command\Factory as CommandFactory;
 use Predis\Command\Processor\KeyPrefixProcessor;
 use Predis\Command\RawCommand;
+use Predis\Command\Redis\Utils\CommandUtility;
 use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\Factory;
 use Predis\Connection\NodeConnectionInterface;
@@ -1386,17 +1387,15 @@ class ClientTest extends PredisTestCase
 
     /**
      * @group connected
-     * @group relay-incompatible
      * @requiresRedisVersion >= 7.2.0
      */
     public function testSetClientInfoOnConnection(): void
     {
         $client = new Client($this->getParameters());
-        $libName = $client->client('LIST')[0]['lib-name'];
-        $libVer = $client->client('LIST')[0]['lib-ver'];
+        $info = $client->client('LIST', null, $client->client('ID'))[0];
 
-        $this->assertSame('predis', $libName);
-        $this->assertSame(Client::VERSION, $libVer);
+        $this->assertSame('predis', $info['lib-name']);
+        $this->assertSame(Client::VERSION, $info['lib-ver']);
     }
 
     /**
@@ -1465,6 +1464,7 @@ class ClientTest extends PredisTestCase
      * @group cluster
      * @requiresRedisVersion >= 2.0.0
      * @requires PHP >= 7.4
+     * @requires extension relay
      * @return void
      */
     public function testCreatesClusterWithRelayConnection(): void
@@ -1716,6 +1716,68 @@ class ClientTest extends PredisTestCase
 
         // Verify master is connected
         $this->assertTrue($master->isConnected());
+    }
+
+    /**
+     * @group connected
+     * @group sentinel
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testSentinelReplicationConnectionWithResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+        $connection = $client->getConnection();
+
+        $this->assertInstanceOf(SentinelReplication::class, $connection);
+
+        // SENTINEL replicas returns a map under RESP3 - calling getSlaves()
+        // exercises the parsing path that previously read fields by
+        // positional index. We do not assert on cardinality because the
+        // CI topology may not include replicas; we only require that the
+        // call completes without protocol-incompatibility errors.
+        $slaves = $connection->getSlaves();
+        $this->assertIsArray($slaves);
+
+        foreach ($slaves as $slave) {
+            $this->assertInstanceOf('Predis\Connection\NodeConnectionInterface', $slave);
+        }
+
+        $client->set('sentinel_resp3_test_key', 'sentinel_resp3_test_value');
+        $this->assertEquals('sentinel_resp3_test_value', $client->get('sentinel_resp3_test_key'));
+    }
+
+    /**
+     * @group connected
+     * @group sentinel
+     * @group relay-incompatible
+     */
+    public function testSentinelReplicationDiscoversReplicasReportedBySentinel(): void
+    {
+        $client = $this->createClient();
+        $connection = $client->getConnection();
+
+        $this->assertInstanceOf(SentinelReplication::class, $connection);
+
+        // SENTINEL SLAVES is understood by every Sentinel version, so it is the
+        // reference for what SENTINEL REPLICAS (or the fallback to SENTINEL
+        // SLAVES on Redis < 5.0) has to discover.
+        $reportedReplicas = $connection->getSentinelConnection()->executeCommand(
+            RawCommand::create('SENTINEL', 'slaves', constant('REDIS_SENTINEL_SERVICE'))
+        );
+
+        $expectedReplicas = array_map(static function (array $replica): string {
+            $replica = CommandUtility::arrayToDictionary($replica, null, false);
+
+            return "{$replica['ip']}:{$replica['port']}";
+        }, $reportedReplicas);
+
+        $discoveredReplicas = array_map('strval', $connection->getSlaves());
+
+        sort($expectedReplicas);
+        sort($discoveredReplicas);
+
+        $this->assertSame($expectedReplicas, $discoveredReplicas);
     }
 
     // ******************************************************************** //

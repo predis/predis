@@ -12,10 +12,12 @@
 
 namespace Predis\Connection;
 
+use Exception;
 use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Observability\ObservabilityInstance;
 use Predis\Protocol\Parser\ParserStrategyResolver;
 use Predis\Protocol\Parser\Strategy\ParserStrategyInterface;
 use Predis\Protocol\ProtocolException;
@@ -40,12 +42,30 @@ abstract class AbstractConnection implements NodeConnectionInterface
     protected $resource;
     private $cachedId;
 
+    /**
+     * Start time of the connection being established, when the metrics collector measures it.
+     *
+     * @var int|float|null
+     */
+    private $connectStart;
+
     protected $parameters;
 
     /**
      * @var RawCommand[]
      */
     protected $initCommands = [];
+
+    /**
+     * Commands that restore server-side session state (e.g. HIMPORT fieldsets)
+     * on the physical connection. Unlike init commands, these are keyed so they
+     * can be replaced and removed, are replayed best-effort after init commands
+     * on every (re)connect, and are intentionally excluded from serialization: a
+     * deserialized or freshly created connection is a new server session.
+     *
+     * @var array<string, CommandInterface>
+     */
+    protected $sessionCommands = [];
 
     /**
      * @param ParametersInterface $parameters Initialization parameters for the connection.
@@ -95,12 +115,28 @@ abstract class AbstractConnection implements NodeConnectionInterface
     public function connect()
     {
         if (!$this->isConnected()) {
+            $collector = ObservabilityInstance::getInstance()->getCollector();
+            $this->connectStart = $collector ? $collector->startConnectionTimer() : null;
+
             $this->resource = $this->createResource();
 
             return true;
         }
 
         return false;
+    }
+
+    /**
+     * Reports to the metrics collector a connection that completed its handshake.
+     * Must be called by subclasses at the end of connect().
+     */
+    protected function onConnected(): void
+    {
+        if ($this->connectStart !== null && $collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->recordConnectionCreateTime($this, $this->connectStart);
+        }
+
+        $this->connectStart = null;
     }
 
     /**
@@ -128,6 +164,50 @@ abstract class AbstractConnection implements NodeConnectionInterface
     }
 
     /**
+     * Registers (or replaces) a session command under the given key so it is
+     * replayed on the next (re)connect. Keying makes replacement idempotent.
+     *
+     * @param string           $key     Identifier for the session command.
+     * @param CommandInterface $command Command replayed to restore session state.
+     */
+    public function addSessionCommand(string $key, CommandInterface $command): void
+    {
+        $this->sessionCommands[$key] = $command;
+    }
+
+    /**
+     * Removes a single session command previously registered under the key.
+     *
+     * @param string $key Identifier for the session command.
+     */
+    public function removeSessionCommand(string $key): void
+    {
+        unset($this->sessionCommands[$key]);
+    }
+
+    /**
+     * Removes every session command whose key starts with the given prefix.
+     *
+     * @param string $prefix Key prefix (e.g. "himport:") to match.
+     */
+    public function removeSessionCommandsByPrefix(string $prefix): void
+    {
+        foreach (array_keys($this->sessionCommands) as $key) {
+            if (strpos($key, $prefix) === 0) {
+                unset($this->sessionCommands[$key]);
+            }
+        }
+    }
+
+    /**
+     * @return array<string, CommandInterface>
+     */
+    public function getSessionCommands(): array
+    {
+        return $this->sessionCommands;
+    }
+
+    /**
      * {@inheritdoc}
      */
     public function executeCommand(CommandInterface $command)
@@ -148,14 +228,15 @@ abstract class AbstractConnection implements NodeConnectionInterface
     /**
      * Helper method to handle connection errors.
      *
-     * @param  string                 $message Error message.
-     * @param  int                    $code    Error code.
+     * @param  string                 $message  Error message.
+     * @param  int                    $code     Error code.
+     * @param  Exception|null         $previous Error returned by the server, when it caused the failure.
      * @throws CommunicationException
      */
-    protected function onConnectionError($message, $code = 0): void
+    protected function onConnectionError($message, $code = 0, ?Exception $previous = null): void
     {
         CommunicationException::handle(
-            new ConnectionException($this, "$message [{$this->getParameters()}]", $code)
+            new ConnectionException($this, "$message [{$this->getParameters()}]", $code, $previous)
         );
     }
 

@@ -37,17 +37,22 @@ use Predis\Command\Argument\TimeSeries\IncrByArguments;
 use Predis\Command\Argument\TimeSeries\InfoArguments;
 use Predis\Command\Argument\TimeSeries\MGetArguments;
 use Predis\Command\Argument\TimeSeries\MRangeArguments;
+use Predis\Command\Argument\TimeSeries\NRangeArguments;
 use Predis\Command\Argument\TimeSeries\RangeArguments;
+use Predis\Command\Argument\TimeSeries\ReadArguments;
 use Predis\Command\CommandInterface;
 use Predis\Command\Container\ACL;
+use Predis\Command\Container\BLESS;
 use Predis\Command\Container\CLIENT;
 use Predis\Command\Container\FUNCTIONS;
+use Predis\Command\Container\HIMPORT;
 use Predis\Command\Container\HOTKEYS;
 use Predis\Command\Container\Json\JSONDEBUG;
 use Predis\Command\Container\Search\FTCONFIG;
 use Predis\Command\Container\Search\FTCURSOR;
 use Predis\Command\Container\XGROUP;
 use Predis\Command\Redis\HSETEX;
+use Predis\Command\Redis\SADDEX;
 use Predis\Command\Redis\VADD;
 
 /**
@@ -77,7 +82,27 @@ use Predis\Command\Redis\VADD;
  * @method $this sort_ro(string $key, ?string $byPattern = null, ?LimitOffsetCount $limit = null, array $getPatterns = [], ?string $sorting = null, bool $alpha = false)
  * @method $this ttl($key)
  * @method $this type($key)
+ * @method $this unlink(string[]|string $keyOrKeys, string ...$keys = null)
+ * @method $this touch(string[]|string $keyOrKeys, string ...$keys = null)
  * @method $this append($key, $value)
+ * @method $this arcount(string $key)
+ * @method $this ardel(string $key, int ...$index)
+ * @method $this ardelrange(string $key, int ...$startEnd)
+ * @method $this arget(string $key, int $index)
+ * @method $this argetrange(string $key, int $start, int $end)
+ * @method $this argrep(string $key, int $start, int $end, array $predicates, ?string $combinator = null, ?int $limit = null, bool $withValues = false, bool $noCase = false)
+ * @method $this arinfo(string $key, bool $full = false)
+ * @method $this arinsert(string $key, string ...$value)
+ * @method $this arlastitems(string $key, int $count, bool $reverse = false)
+ * @method $this arlen(string $key)
+ * @method $this armget(string $key, int ...$index)
+ * @method $this armset(string $key, array $indexValueDictionary)
+ * @method $this arnext(string $key)
+ * @method $this arop(string $key, int $start, int $end, string $operation, $matchValue = null)
+ * @method $this arring(string $key, int $size, string ...$value)
+ * @method $this arscan(string $key, int $start, int $end, ?int $limit = null)
+ * @method $this arseek(string $key, int $index)
+ * @method $this arset(string $key, int $index, string ...$value)
  * @method $this bfadd(string $key, $item)
  * @method $this bfexists(string $key, $item)
  * @method $this bfinfo(string $key, string $modifier = '')
@@ -92,9 +117,11 @@ use Predis\Command\Redis\VADD;
  * @method $this bitfield($key, $subcommand, ...$subcommandArg)
  * @method $this bitfield_ro(string $key, ?array $encodingOffsetMap = null)
  * @method $this bitpos($key, $bit, $start = null, $end = null, string $index = 'byte')
+ * @method $this bitrangeintarray(string $key, int $start, int $end, ?string $index = null, ?int $limit = null, bool $zeros = false)
  * @method $this blmpop(int $timeout, array $keys, string $modifier = 'left', int $count = 1)
  * @method $this bzpopmax(array $keys, int $timeout)
  * @method $this bzpopmin(array $keys, int $timeout)
+ * @method $this bzmove(string $source, string $destination, string $where, int|float $timeout, ?int $count = null)
  * @method $this bzmpop(int $timeout, array $keys, string $modifier = 'min', int $count = 1)
  * @method $this cfadd(string $key, $item)
  * @method $this cfaddnx(string $key, $item)
@@ -108,10 +135,10 @@ use Predis\Command\Redis\VADD;
  * @method $this cfinsertnx(string $key, int $capacity = -1, bool $noCreate = false, string ...$item)
  * @method $this cfreserve(string $key, int $capacity, int $bucketSize = -1, int $maxIterations = -1, int $expansion = -1)
  * @method $this cfscandump(string $key, int $iterator)
- * @method $this cmsincrby(string $key, string|int...$itemIncrementDictionary)
+ * @method $this cmsincrby(string $key, string|int ...$itemIncrementDictionary)
  * @method $this cmsinfo(string $key)
- * @method $this cmsinitbydim(string $key, int $width, int $depth)
- * @method $this cmsinitbyprob(string $key, float $errorRate, float $probability)
+ * @method $this cmsinitbydim(string $key, int $width, int $depth, ?int $cellSize = null)
+ * @method $this cmsinitbyprob(string $key, float $errorRate, float $probability, ?int $cellSize = null)
  * @method $this cmsmerge(string $destination, array $sources, array $weights = [])
  * @method $this cmsquery(string $key, string ...$item)
  * @method $this decr($key)
@@ -123,6 +150,7 @@ use Predis\Command\Redis\VADD;
  * @method $this ftaggregate(string $index, string $query, ?AggregateArguments $arguments = null)
  * @method $this ftaliasadd(string $alias, string $index)
  * @method $this ftaliasdel(string $alias)
+ * @method $this ftaliaslist(string $index)
  * @method $this ftaliasupdate(string $alias, string $index)
  * @method $this ftalter(string $index, FieldInterface[] $schema, ?AlterArguments $arguments = null)
  * @method $this ftcreate(string $index, FieldInterface[] $schema, ?CreateArguments $arguments = null)
@@ -143,7 +171,6 @@ use Predis\Command\Redis\VADD;
  * @method $this ftsyndump(string $index)
  * @method $this ftsynupdate(string $index, string $synonymGroupId, ?SynUpdateArguments $arguments = null, string ...$terms)
  * @method $this fttagvals(string $index, string $fieldName)
- * @method $this gcra(string $key, int $maxBurst, int $tokensPerPeriod, float $period, ?int $tokens = null)
  * @method $this get($key)
  * @method $this getbit($key, $offset)
  * @method $this getex(string $key, $modifier = '', $value = false)
@@ -153,6 +180,7 @@ use Predis\Command\Redis\VADD;
  * @method $this incr($key)
  * @method $this incrby($key, $increment)
  * @method $this incrbyfloat($key, $increment)
+ * @method $this increx(string $key, int|float|string $value, ?int $lbound = null, ?int $ubound = null, bool $saturate = false, ?string $expireType = null, $expireValue = null, bool $enx = false)
  * @method $this mget(array $keys)
  * @method $this mset(array $dictionary)
  * @method $this msetex(array $dictionary, ?string $existModifier = null, ?string $expireResolution = null, ?int $expireTTL = null)
@@ -215,6 +243,7 @@ use Predis\Command\Redis\VADD;
  * @method $this jsontoggle(string $key, string $path)
  * @method $this jsontype(string $key, string $path = '$')
  * @method $this blmove(string $source, string $destination, string $where, string $to, int $timeout)
+ * @method $this blmovem(string $source, string $destination, string $from, string $to, int|float $timeout, ?string $quantifier = null, ?int $count = null, ?string $ordering = null)
  * @method $this blpop(array|string $keys, $timeout)
  * @method $this brpop(array|string $keys, $timeout)
  * @method $this brpoplpush($source, $destination, $timeout)
@@ -223,6 +252,7 @@ use Predis\Command\Redis\VADD;
  * @method $this linsert($key, $whence, $pivot, $value)
  * @method $this llen($key)
  * @method $this lmove(string $source, string $destination, string $where, string $to)
+ * @method $this lmovem(string $source, string $destination, string $from, string $to, ?string $quantifier = null, ?int $count = null, ?string $ordering = null)
  * @method $this lmpop(array $keys, string $modifier = 'left', int $count = 1)
  * @method $this lpop($key)
  * @method $this lpush($key, array $values)
@@ -236,9 +266,14 @@ use Predis\Command\Redis\VADD;
  * @method $this rpush($key, array $values)
  * @method $this rpushx($key, array $values)
  * @method $this sadd($key, array $members)
+ * @method $this saddex(string $key, array $members, string $condition = SADDEX::COND_NULL, string $ttlModifier = SADDEX::TTL_NULL, int|bool $ttlModifierValue = false)
  * @method $this scard($key)
  * @method $this sdiff(array|string $keys)
+ * @method $this sdiffcard(array $keys, int $limit = 0)
  * @method $this sdiffstore($destination, array|string $keys)
+ * @method $this sexpire(string $key, int $seconds, array $members, ?string $flag = null)
+ * @method $this sexpireat(string $key, int $unixTimeSeconds, array $members, ?string $flag = null)
+ * @method $this sexpiretime(string $key, array $members)
  * @method $this sinter(array|string $keys)
  * @method $this sintercard(array $keys, int $limit = 0)
  * @method $this sinterstore($destination, array|string $keys)
@@ -246,14 +281,21 @@ use Predis\Command\Redis\VADD;
  * @method $this smembers($key)
  * @method $this smismember(string $key, string ...$members)
  * @method $this smove($source, $destination, $member)
+ * @method $this spersist(string $key, array $members)
+ * @method $this spexpire(string $key, int $milliseconds, array $members, ?string $flag = null)
+ * @method $this spexpireat(string $key, int $unixTimeMilliseconds, array $members, ?string $flag = null)
+ * @method $this spexpiretime(string $key, array $members)
  * @method $this spop($key, $count = null)
+ * @method $this spttl(string $key, array $members)
  * @method $this srandmember($key, $count = null)
  * @method $this srem($key, $member)
  * @method $this sscan($key, $cursor, ?array $options = null)
  * @method $this ssubscribe(string ...$shardChannels)
+ * @method $this sttl(string $key, array $members)
  * @method $this subscribe(string ...$channels)
  * @method $this sunsubscribe(?string ...$shardChannels = null)
  * @method $this sunion(array|string $keys)
+ * @method $this sunioncard(array $keys, bool $approx = false, int $limit = 0)
  * @method $this sunionstore($destination, array|string $keys)
  * @method $this tdigestadd(string $key, float ...$value)
  * @method $this tdigestbyrank(string $key, int ...$rank)
@@ -289,8 +331,12 @@ use Predis\Command\Redis\VADD;
  * @method $this tsmget(MGetArguments $arguments, string ...$filterExpression)
  * @method $this tsmrange($fromTimestamp, $toTimestamp, MRangeArguments $arguments)
  * @method $this tsmrevrange($fromTimestamp, $toTimestamp, MRangeArguments $arguments)
+ * @method $this tsnrange(array $keys, $fromTimestamp, $toTimestamp, ?NRangeArguments $arguments = null)
+ * @method $this tsnrevrange(array $keys, $fromTimestamp, $toTimestamp, ?NRangeArguments $arguments = null)
  * @method $this tsqueryindex(string ...$filterExpression)
+ * @method $this tsquerylabels(?string $label = null, string ...$filterExpression)
  * @method $this tsrange(string $key, $fromTimestamp, $toTimestamp, ?RangeArguments $arguments = null)
+ * @method $this tsread(string $key, $timestamp, ?ReadArguments $arguments = null)
  * @method $this tsrevrange(string $key, $fromTimestamp, $toTimestamp, ?RangeArguments $arguments = null)
  * @method $this xack(string $key, string $group, string ...$id)
  * @method $this xackdel(string $key, string $group, string $mode, array $ids)
@@ -306,8 +352,9 @@ use Predis\Command\Redis\VADD;
  * @method $this xrevrange(string $key, string $end, string $start, ?int $count = null)
  * @method $this xrange(string $key, string $start, string $end, ?int $count = null)
  * @method $this xread(int $count = null, int $block = null, array $streams = null, string ...$id)
+ * @method $this xread_v4(array $keyIdDict, ?int $count = null, ?int $blockMs = null, ?int $maxCount = null, ?int $maxSize = null)
  * @method $this xreadgroup(string $group, string $consumer, ?int $count = null, ?int $blockMs = null, bool $noAck = false, string ...$keyOrId)
- * @method $this xreadgroup_claim(string $group, string $consumer, array $keyIdDict, ?int $count = null, ?int $blockMs = null, bool $noAck = false, ?int $claim = null)
+ * @method $this xreadgroup_claim(string $group, string $consumer, array $keyIdDict, ?int $count = null, ?int $blockMs = null, bool $noAck = false, ?int $claim = null, ?int $maxCount = null, ?int $maxSize = null)
  * @method $this xsetid(string $key, string $lastId, ?int $entriesAdded = null, ?string $maxDeleteId = null)
  * @method $this xtrim(string $key, array|string $strategy, string $threshold, array $options = null)
  * @method $this zadd($key, array $membersAndScoresDictionary)
@@ -319,8 +366,12 @@ use Predis\Command\Redis\VADD;
  * @method $this zintercard(array $keys, int $limit = 0)
  * @method $this zinterstore(string $destination, array $keys, int[] $weights = [], string $aggregate = 'sum')
  * @method $this zinter(array $keys, int[] $weights = [], string $aggregate = 'sum', bool $withScores = false)
+ * @method $this zmove(string $source, string $destination, string|array $selection, ?int $count = null)
+ * @method $this zmovemember(string $source, string $destination, array $members, ?string $condition = null)
  * @method $this zmpop(array $keys, string $modifier = 'min', int $count = 1)
  * @method $this zmscore(string $key, string ...$member)
+ * @method $this zpopmin(string $key, int $count = 1)
+ * @method $this zpopmax(string $key, int $count = 1)
  * @method $this zrandmember(string $key, int $count = 1, bool $withScores = false)
  * @method $this zrange($key, $start, $stop, ?array $options = null)
  * @method $this zrangebyscore($key, $min, $max, ?array $options = null)
@@ -399,7 +450,9 @@ use Predis\Command\Redis\VADD;
  * @method $this geosearchstore(string $destination, string $source, FromInterface $from, ByInterface $by, ?string $sorting = null, int $count = -1, bool $any = false, bool $storeDist = false)
  *
  * Container commands
+ * @property BLESS     $bless
  * @property CLIENT    $client
+ * @property HIMPORT   $himport
  * @property HOTKEYS   $hotkeys
  * @property FUNCTIONS $function
  * @property FTCONFIG  $ftconfig

@@ -16,15 +16,18 @@ use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\Resource\Stream;
 use Predis\Connection\Resource\StreamFactory;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushNotificationException;
 use Predis\Consumer\Push\PushResponse;
+use Predis\Observability\ObservabilityInstance;
 use Predis\Protocol\Parser\Strategy\Resp2Strategy;
 use Predis\Protocol\Parser\Strategy\Resp3Strategy;
 use Predis\Protocol\Parser\UnexpectedTypeException;
 use Predis\Response\Error;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
+use Predis\Response\ServerException;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 
@@ -51,6 +54,11 @@ class StreamConnection extends AbstractConnection
      * @var StreamFactoryInterface
      */
     protected $streamFactory;
+
+    /**
+     * @var string|null
+     */
+    protected $peerName;
 
     /**
      * @param ParametersInterface         $parameters
@@ -89,7 +97,18 @@ class StreamConnection extends AbstractConnection
      */
     public function connect()
     {
-        if (parent::connect() && $this->initCommands) {
+        if (!parent::connect()) {
+            return;
+        }
+
+        $this->peerName = null;
+
+        // Read while the socket is open: a failure of the first operation closes it before it is recorded.
+        if (ObservabilityInstance::getInstance()->getCollector()) {
+            $this->getPeerName();
+        }
+
+        if ($this->initCommands) {
             $responses = $this->sendPipeline($this->initCommands);
 
             if ($responses[0][0] instanceof ErrorResponseInterface) {
@@ -101,6 +120,36 @@ class StreamConnection extends AbstractConnection
 
             foreach ($responses as $response) {
                 $this->handleOnConnectResponse($response[0], $response[1]);
+            }
+        }
+
+        $this->replaySessionCommands();
+        $this->onConnected();
+    }
+
+    /**
+     * Replays registered session commands after a (re)connect.
+     *
+     * Replay is best-effort: a server error for a single command drops only that
+     * entry and never tears down the connection (contrast with init commands,
+     * whose failures raise a ConnectionException). Whatever state could not be
+     * restored is surfaced later as the authoritative server error on the first
+     * command that depends on it.
+     *
+     * @throws CommunicationException
+     */
+    protected function replaySessionCommands(): void
+    {
+        if (!$this->sessionCommands) {
+            return;
+        }
+
+        $keys = array_keys($this->sessionCommands);
+        $responses = $this->sendPipeline(array_values($this->sessionCommands));
+
+        foreach ($responses as $index => $response) {
+            if ($response[0] instanceof ErrorResponseInterface) {
+                unset($this->sessionCommands[$keys[$index]]);
             }
         }
     }
@@ -128,6 +177,24 @@ class StreamConnection extends AbstractConnection
         }
 
         return $responses;
+    }
+
+    /**
+     * Returns the address of the server the connection is, or was last, connected to.
+     *
+     * It is the resolved peer of the socket (for example "127.0.0.1:6379"), which may
+     * differ from the host given in the connection parameters.
+     *
+     * @return string|null
+     */
+    public function getPeerName(): ?string
+    {
+        if ($this->peerName === null && $this->isConnected()) {
+            $stream = $this->getResource();
+            $this->peerName = $stream instanceof Stream ? $stream->getPeerName() : null;
+        }
+
+        return $this->peerName;
     }
 
     /**
@@ -243,11 +310,7 @@ class StreamConnection extends AbstractConnection
                 $data = [];
 
                 for ($i = 0; $i < $parsedData['value']; ++$i) {
-                    $element = $this->read();
-
-                    if (!in_array($element, $data, true)) {
-                        $data[] = $element;
-                    }
+                    $data[] = $this->read();
                 }
 
                 return $data;
@@ -351,7 +414,7 @@ class StreamConnection extends AbstractConnection
                 $response = $this->executeCommand($auth);
 
                 if ($response instanceof ErrorResponseInterface) {
-                    $this->onConnectionError("Failed: {$response->getMessage()}");
+                    $this->onConnectionError("Failed: {$response->getMessage()}", 0, new ServerException($response->getMessage()));
                 }
             }
 
@@ -362,7 +425,7 @@ class StreamConnection extends AbstractConnection
             return;
         }
 
-        $this->onConnectionError("Failed: {$error->getMessage()}");
+        $this->onConnectionError("Failed: {$error->getMessage()}", 0, new ServerException($error->getMessage()));
     }
 
     /**

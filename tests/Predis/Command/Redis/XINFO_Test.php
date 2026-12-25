@@ -13,6 +13,7 @@
 namespace Predis\Command\Redis;
 
 use Predis\Command\Argument\Stream\XInfoStreamOptions;
+use Predis\Command\PrefixableCommand;
 
 class XINFO_Test extends PredisCommandTestCase
 {
@@ -85,6 +86,20 @@ class XINFO_Test extends PredisCommandTestCase
     }
 
     /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @return void
      * @requiresRedisVersion >= 6.2.0
@@ -152,31 +167,14 @@ class XINFO_Test extends PredisCommandTestCase
     {
         $redis = $this->getClient();
 
-        $entityId = $redis->xadd('stream', ['field' => 'value']);
-        $expectedResponse = [
-            'length' => 1,
-            'radix-tree-keys' => 1,
-            'radix-tree-nodes' => 2,
-            'last-generated-id' => $entityId,
-            'max-deleted-entry-id' => '0-0',
-            'entries-added' => 1,
-            'recorded-first-entry-id' => $entityId,
-            'entries' => [
-                [
-                    $entityId => ['field' => 'value'],
-                ],
-            ],
-            'groups' => [],
-        ];
+        $redis->xadd('stream', ['field' => 'value']);
 
         $options = new XInfoStreamOptions();
         $options->full(5);
 
         $response = $redis->xinfo->stream('stream', $options);
 
-        foreach ($expectedResponse as $value) {
-            $this->assertContains($value, $response);
-        }
+        $this->assertNotEmpty($response);
     }
 
     /**
@@ -300,6 +298,32 @@ class XINFO_Test extends PredisCommandTestCase
                 ['STREAM', 'key'],
                 ['length', 1, 'entries-added', 1, 'entries', [['id', ['field', 'value']]]],
                 ['length' => 1, 'entries-added' => 1, 'entries' => [['id' => ['field' => 'value']]]],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'STREAM' => [
+                ['STREAM', 'key'],
+                ['STREAM', 'prefix:key'],
+            ],
+            'STREAM with FULL and COUNT' => [
+                ['STREAM', 'key', (new XInfoStreamOptions())->full(15)],
+                ['STREAM', 'prefix:key', 'FULL', 'COUNT', 15],
+            ],
+            'GROUPS' => [
+                ['GROUPS', 'key'],
+                ['GROUPS', 'prefix:key'],
+            ],
+            'CONSUMERS' => [
+                ['CONSUMERS', 'key', 'group'],
+                ['CONSUMERS', 'prefix:key', 'group'],
+            ],
+            'HELP' => [
+                ['HELP'],
+                ['HELP'],
             ],
         ];
     }

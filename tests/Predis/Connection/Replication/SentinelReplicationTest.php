@@ -13,10 +13,12 @@
 namespace Predis\Connection\Replication;
 
 use PHPUnit\Framework\MockObject\MockObject;
+use Predis\Client;
 use Predis\Command;
 use Predis\Connection;
 use Predis\Connection\Parameters;
 use Predis\Connection\ParametersInterface;
+use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Connection\StreamConnection;
 use Predis\Replication;
@@ -30,6 +32,47 @@ use RuntimeException;
 
 class SentinelReplicationTest extends PredisTestCase
 {
+    /**
+     * @group disconnected
+     */
+    public function testClientIterationKeepsReplicationConnectionBeforeDiscovery(): void
+    {
+        $factory = $this->getMockBuilder(Connection\FactoryInterface::class)->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $client = new Client([
+            'tcp://127.0.0.1:26379',
+            'tcp://127.0.0.1:26380',
+        ], ['replication' => 'sentinel', 'service' => 'svc', 'connections' => $factory]);
+
+        $iterator = $client->getIterator();
+
+        $this->assertCount(1, $iterator);
+        $this->assertSame('', $iterator->key());
+        $this->assertSame($client->getConnection(), $iterator->current()->getConnection());
+        $this->assertSame($client->getOptions(), $iterator->current()->getOptions());
+        $this->assertFalse($client->isConnected());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testClientIterationKeepsReplicationConnectionWithKnownNodes(): void
+    {
+        $replication = $this->getReplicationConnection('svc', []);
+        $replication->add(new StreamConnection(Parameters::create('tcp://127.0.0.1:6379?role=master')));
+        $replication->add(new StreamConnection(Parameters::create('tcp://127.0.0.1:6380?role=slave')));
+
+        $client = new Client($replication);
+        $iterator = $client->getIterator();
+
+        $this->assertCount(1, $iterator);
+        $this->assertSame('127.0.0.1:6379,127.0.0.1:6380', $iterator->key());
+        $this->assertSame($replication, $iterator->current()->getConnection());
+        $this->assertSame($client->getOptions(), $iterator->current()->getOptions());
+        $this->assertFalse($client->isConnected());
+    }
+
     /**
      * @group disconnected
      */
@@ -255,13 +298,13 @@ class SentinelReplicationTest extends PredisTestCase
             ->method('executeCommand')
             ->withConsecutive(
                 [$this->isRedisCommand('SENTINEL', ['get-master-addr-by-name', 'svc'])],
-                [$this->isRedisCommand('SENTINEL', ['slaves', 'svc'])]
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'svc'])]
             )
             ->willReturnOnConsecutiveCalls(
                 // SENTINEL get-master-addr-by-name svc
                 ['127.0.0.1', '6381'],
 
-                // SENTINEL slaves svc
+                // SENTINEL replicas svc
                 [
                     [
                         'name', '127.0.0.1:6382',
@@ -346,6 +389,106 @@ class SentinelReplicationTest extends PredisTestCase
 
         $this->assertSame($sentinel1, $replication->getSentinelConnection());
         $this->assertSame($expected, array_intersect_key($expected, $reflection->getValue($replication)));
+    }
+
+    /**
+     * @dataProvider sentinelPeerParameterInheritanceProvider
+     * @group disconnected
+     */
+    public function testUpdateSentinelsInheritsParametersFromQueriedSentinel(
+        array $sourceParameters,
+        array $expectedPeerParameters
+    ): void {
+        $sentinel1 = $this->getMockSentinelConnection($sourceParameters);
+        $sentinel1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('SENTINEL', ['sentinels', 'svc']))
+            ->willReturn([
+                [
+                    'name', '127.0.0.1:5382',
+                    'ip', '127.0.0.1',
+                    'port', '5382',
+                    'runid', 'a113aa7a0d4870a85bb22b4b605fd26eb93ed40e',
+                    'flags', 'sentinel',
+                ],
+            ]);
+
+        $peerSentinel = $this->getMockSentinelConnection('tcp://127.0.0.1:5382?role=sentinel');
+
+        /** @var Connection\FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder(Connection\FactoryInterface::class)->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with($expectedPeerParameters)
+            ->willReturn($peerSentinel);
+
+        $replication = $this->getReplicationConnection('svc', [$sentinel1], $factory);
+        $replication->updateSentinels();
+
+        // Force failover past sentinel1 (index 0) to the discovered peer sentinel (index 1).
+        $reflectionConn = new ReflectionProperty($replication, 'sentinelConnection');
+        $reflectionConn->setAccessible(true);
+        $reflectionConn->setValue($replication, null);
+
+        $reflectionIndex = new ReflectionProperty($replication, 'sentinelIndex');
+        $reflectionIndex->setAccessible(true);
+        $reflectionIndex->setValue($replication, 1);
+
+        $this->assertSame($peerSentinel, $replication->getSentinelConnection());
+    }
+
+    public function sentinelPeerParameterInheritanceProvider(): array
+    {
+        $retry = new Retry(new ExponentialBackoff(1000, 10000), 2);
+
+        return [
+            'tls, credentials, timeout and explicit retry' => [
+                [
+                    'scheme' => 'tls',
+                    'host' => '127.0.0.1',
+                    'port' => 5381,
+                    'role' => 'sentinel',
+                    'alias' => 'sentinel1',
+                    'username' => 'sentinel-user',
+                    'password' => 'sentinel-secret',
+                    'timeout' => 0.5,
+                    'ssl' => ['verify_peer' => false],
+                    'retry' => $retry,
+                ],
+                [
+                    'host' => '127.0.0.1',
+                    'port' => '5382',
+                    'role' => 'sentinel',
+                    'scheme' => 'tls',
+                    'protocol' => 2,
+                    'username' => 'sentinel-user',
+                    'password' => 'sentinel-secret',
+                    'timeout' => 0.5,
+                    'ssl' => ['verify_peer' => false],
+                    'retry' => $retry,
+                    'database' => null,
+                ],
+            ],
+            'unix socket strips scheme, path, alias and default retry' => [
+                [
+                    'scheme' => 'unix',
+                    'path' => '/tmp/sentinel.sock',
+                    'role' => 'sentinel',
+                    'alias' => 'sentinel1',
+                ],
+                [
+                    'host' => '127.0.0.1',
+                    'port' => '5382',
+                    'role' => 'sentinel',
+                    'protocol' => 2,
+                    'database' => null,
+                    'password' => null,
+                    'timeout' => 0.100,
+                ],
+            ],
+        ];
     }
 
     /**
@@ -434,7 +577,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->withConsecutive(
                 [$this->isRedisCommand('SENTINEL', ['sentinels', 'svc'])],
                 [$this->isRedisCommand('SENTINEL', ['get-master-addr-by-name', 'svc'])],
-                [$this->isRedisCommand('SENTINEL', ['slaves', 'svc'])]
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'svc'])]
             )
             ->willReturnOnConsecutiveCalls(
                 // SENTINEL sentinels svc
@@ -451,7 +594,7 @@ class SentinelReplicationTest extends PredisTestCase
                 // SENTINEL get-master-addr-by-name svc
                 ['127.0.0.1', '6381'],
 
-                // SENTINEL slaves svc
+                // SENTINEL replicas svc
                 [
                     [
                         'name', '127.0.0.1:6382',
@@ -560,7 +703,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->once())
             ->method('executeCommand')
             ->withConsecutive(
-                [$this->isRedisCommand('SENTINEL', ['slaves', 'svc'])]
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'svc'])]
             )
             ->willReturnOnConsecutiveCalls(
                 [
@@ -596,6 +739,124 @@ class SentinelReplicationTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testMethodGetSlavesParsesResp3MapResponse(): void
+    {
+        $sentinel1 = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $sentinel1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'svc'])]
+            )
+            ->willReturnOnConsecutiveCalls(
+                [
+                    [
+                        'name' => '127.0.0.1:6382',
+                        'ip' => '127.0.0.1',
+                        'port' => '6382',
+                        'runid' => '112cdebd22924a7d962be496f3a1c4c7c9bad93f',
+                        'flags' => 'slave',
+                        'master-host' => '127.0.0.1',
+                        'master-port' => '6381',
+                        'master-link-status' => 'ok',
+                    ],
+                    [
+                        'name' => '127.0.0.1:6383',
+                        'ip' => '127.0.0.1',
+                        'port' => '6383',
+                        'runid' => '1c0bf1291797fbc5608c07a17da394147dc62817',
+                        'flags' => 's_down,slave',
+                        'master-host' => '127.0.0.1',
+                        'master-port' => '6381',
+                        'master-link-status' => 'ok',
+                    ],
+                    [
+                        'name' => '127.0.0.1:6384',
+                        'ip' => '127.0.0.1',
+                        'port' => '6384',
+                        'runid' => '8c0bf1291797fbc5608c07a17da394147dc62818',
+                        'flags' => 'slave',
+                        'master-host' => '127.0.0.1',
+                        'master-port' => '6381',
+                        'master-link-status' => 'err',
+                    ],
+                ]
+            );
+
+        $replication = $this->getReplicationConnection('svc', [$sentinel1]);
+
+        $slaves = $replication->getSlaves();
+
+        $this->assertCount(1, $slaves);
+        $this->assertSame('127.0.0.1:6382', (string) $slaves[0]);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testMethodGetSlavesFallsBackToSentinelSlavesWhenReplicasIsUnknown(): void
+    {
+        $sentinel1 = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $sentinel1
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'svc'])],
+                [$this->isRedisCommand('SENTINEL', ['slaves', 'svc'])]
+            )
+            ->willReturnOnConsecutiveCalls(
+                // SENTINEL replicas svc (Redis < 5.0)
+                new Response\Error("ERR Unknown sentinel subcommand 'replicas'"),
+
+                // SENTINEL slaves svc
+                [
+                    [
+                        'name', '127.0.0.1:6382',
+                        'ip', '127.0.0.1',
+                        'port', '6382',
+                        'runid', '112cdebd22924a7d962be496f3a1c4c7c9bad93f',
+                        'flags', 'slave',
+                        'master-host', '127.0.0.1',
+                        'master-port', '6381',
+                    ],
+                ]
+            );
+
+        $replication = $this->getReplicationConnection('svc', [$sentinel1]);
+
+        $slaves = $replication->getSlaves();
+
+        $this->assertCount(1, $slaves);
+        $this->assertSame('127.0.0.1:6382', (string) $slaves[0]);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testMethodGetSlavesDoesNotFallBackToSentinelSlavesOnOtherErrors(): void
+    {
+        $this->expectException('Predis\Response\ServerException');
+        $this->expectExceptionMessage('ERR No such master with that name');
+
+        $sentinel1 = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $sentinel1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand(
+                'SENTINEL', ['replicas', 'svc']
+            ))
+            ->willReturn(
+                new Response\Error('ERR No such master with that name')
+            );
+
+        $replication = $this->getReplicationConnection('svc', [$sentinel1]);
+
+        $replication->getSlaves();
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testMethodGetSlavesThrowsExceptionOnNoAvailableSentinels(): void
     {
         $this->expectException('Predis\ClientException');
@@ -606,7 +867,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->any())
             ->method('executeCommand')
             ->with($this->isRedisCommand(
-                'SENTINEL', ['slaves', 'svc']
+                'SENTINEL', ['replicas', 'svc']
             ))
             ->willThrowException(
                 new Connection\ConnectionException($sentinel1, 'Unknown connection error [127.0.0.1:5381]')
@@ -664,7 +925,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->any())
             ->method('executeCommand')
             ->with($this->isRedisCommand(
-                'SENTINEL', ['slaves', 'svc']
+                'SENTINEL', ['replicas', 'svc']
             ))
             ->willReturn(
                 [
@@ -719,7 +980,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->exactly(2))
             ->method('executeCommand')
             ->withConsecutive(
-                [$this->isRedisCommand('SENTINEL', ['slaves', 'svc'])],
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'svc'])],
                 [$this->isRedisCommand('SENTINEL', ['get-master-addr-by-name', 'svc'])]
             )
             ->willReturnOnConsecutiveCalls(
@@ -1111,7 +1372,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->once())
             ->method('executeCommand')
             ->withConsecutive(
-                [$this->isRedisCommand('SENTINEL', ['slaves', 'svc'])]
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'svc'])]
             )
             ->willReturnOnConsecutiveCalls(
                 [
@@ -1211,7 +1472,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->any())
             ->method('executeCommand')
             ->with($this->isRedisCommand(
-                'SENTINEL', ['slaves', 'svc']
+                'SENTINEL', ['replicas', 'svc']
             ))
             ->willReturn(
                 [
@@ -1300,7 +1561,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->any())
             ->method('executeCommand')
             ->with($this->isRedisCommand(
-                'SENTINEL', ['slaves', 'svc']
+                'SENTINEL', ['replicas', 'svc']
             ))
             ->willReturn(
                 [
@@ -1439,6 +1700,144 @@ class SentinelReplicationTest extends PredisTestCase
         $this->assertSame(1, $replication->executeCommand(
             Command\RawCommand::create('del', 'key')
         ));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testMethodExecuteCommandRetriesWriteCommandOnNewMasterOnStreamInitException(): void
+    {
+        $sentinel1 = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $sentinel1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand(
+                'SENTINEL', ['get-master-addr-by-name', 'svc']
+            ))
+            ->willReturn(
+                ['127.0.0.1', '6391']
+            );
+
+        $masterOld = $this->getMockConnection('tcp://127.0.0.1:6381?role=master');
+        $masterOld
+            ->expects($this->any())
+            ->method('isConnected')
+            ->willReturn(true);
+        $masterOld
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with(
+                $this->isRedisCommand('DEL', ['key'])
+            )
+            ->willThrowException(
+                new StreamInitException('Connection refused [tcp://127.0.0.1:6381]')
+            );
+
+        $masterNew = $this->getMockConnection('tcp://127.0.0.1:6391?role=master');
+        $masterNew
+            ->expects($this->any())
+            ->method('isConnected')
+            ->willReturn(true);
+        $masterNew
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('DEL', ['key'])]
+            )
+            ->willReturnOnConsecutiveCalls(
+                1
+            );
+
+        /** @var Connection\FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6391',
+                'role' => 'master',
+            ])
+            ->willReturn($masterNew);
+
+        $replication = $this->getReplicationConnection('svc', [$sentinel1], $factory);
+
+        $replication->add($masterOld);
+
+        $this->assertSame(1, $replication->executeCommand(
+            Command\RawCommand::create('del', 'key')
+        ));
+    }
+
+    /**
+     * When every retry also fails with a StreamInitException, the original
+     * transport error must be surfaced unchanged - not masked by a TypeError in
+     * the retry fail callback (regression test for issue #1713).
+     *
+     * @group disconnected
+     */
+    public function testMethodExecuteCommandSurfacesStreamInitExceptionWhenAllRetriesFail(): void
+    {
+        $sentinel1 = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $sentinel1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand(
+                'SENTINEL', ['get-master-addr-by-name', 'svc']
+            ))
+            ->willReturn(
+                ['127.0.0.1', '6391']
+            );
+
+        $masterOld = $this->getMockConnection('tcp://127.0.0.1:6381?role=master');
+        $masterOld
+            ->expects($this->any())
+            ->method('isConnected')
+            ->willReturn(true);
+        $masterOld
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('DEL', ['key']))
+            ->willThrowException(
+                new StreamInitException('Connection refused [tcp://127.0.0.1:6381]')
+            );
+
+        $masterNew = $this->getMockConnection('tcp://127.0.0.1:6391?role=master');
+        $masterNew
+            ->expects($this->any())
+            ->method('isConnected')
+            ->willReturn(true);
+        $masterNew
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('DEL', ['key']))
+            ->willThrowException(
+                new StreamInitException('Connection refused [tcp://127.0.0.1:6391]')
+            );
+
+        /** @var Connection\FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6391',
+                'role' => 'master',
+            ])
+            ->willReturn($masterNew);
+
+        $replication = $this->getReplicationConnection('svc', [$sentinel1], $factory);
+        $replication->add($masterOld);
+        $replication->setRetryLimit(1);
+
+        // The fail callback is invoked with the StreamInitException on the first
+        // attempt (it must not TypeError), then the second attempt exhausts the
+        // retry budget and the original StreamInitException is re-thrown.
+        $this->expectException(StreamInitException::class);
+        $this->expectExceptionMessage('Connection refused [tcp://127.0.0.1:6391]');
+
+        $replication->executeCommand(Command\RawCommand::create('del', 'key'));
     }
 
     /**
@@ -1687,7 +2086,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->withConsecutive(
                 [$this->isRedisCommand('SENTINEL', ['sentinels', 'srv'])],
                 [$this->isRedisCommand('SENTINEL', ['get-master-addr-by-name', 'srv'])],
-                [$this->isRedisCommand('SENTINEL', ['slaves', 'srv'])]
+                [$this->isRedisCommand('SENTINEL', ['replicas', 'srv'])]
             )
             ->willReturnOnConsecutiveCalls(
                 // SENTINEL sentinels srv
@@ -1702,7 +2101,7 @@ class SentinelReplicationTest extends PredisTestCase
                 ],
                 // SENTINEL get-master-addr-by-name srv
                 ['127.0.0.1', '6381'],
-                // SENTINEL slaves srv
+                // SENTINEL replicas srv
                 []
             );
 
@@ -1826,6 +2225,85 @@ class SentinelReplicationTest extends PredisTestCase
         $replication->write($command1->serializeCommand() . $command2->serializeCommand() . $command3->serializeCommand());
     }
 
+    /**
+     * Regression guard for GHSA-w6f5-v2h6-g786 (CWE-93): a CRLF embedded in a
+     * bulk string's own value must not be mistaken for a command boundary
+     * (splitting one command into a smuggled extra command).
+     *
+     * @group disconnected
+     */
+    public function testWriteHandlesCRLFEmbeddedInBulkStringValue(): void
+    {
+        $command = new Command\Redis\SET();
+        $command->setArguments(['victim-key', "PAD\r\n*1\r\n\$7\r\nFLUSHDB"]);
+
+        $sentinel = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $master = $this->getMockConnection('tcp://127.0.0.1:6379?role=master');
+        $slave = $this->getMockConnection('tcp://127.0.0.1:6380?role=slave');
+        $strategy = new Replication\ReplicationStrategy();
+        $factory = new Connection\Factory();
+
+        $master
+            ->expects($this->once())
+            ->method('isConnected')
+            ->willReturn(true);
+
+        $slave
+            ->expects($this->never())
+            ->method('write');
+
+        $master
+            ->expects($this->once())
+            ->method('write')
+            ->with($command->serializeCommand());
+
+        $replication = new SentinelReplication('svc', [$sentinel], $factory, $strategy);
+        $replication->add($master);
+        $replication->add($slave);
+
+        $replication->write($command->serializeCommand());
+    }
+
+    /**
+     * Regression guard for GHSA-w6f5-v2h6-g786 (CWE-93): a CRLF embedded in a
+     * bulk string KEY must not corrupt the argument list used to pick the
+     * target connection, which would silently route the command to the
+     * wrong node.
+     *
+     * @group disconnected
+     */
+    public function testWriteHandlesCRLFEmbeddedInBulkStringKey(): void
+    {
+        $command = new Command\Redis\SET();
+        $command->setArguments(["victim\r\n*1\r\n\$4\r\nEVIL", 'somevalue']);
+
+        $sentinel = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $master = $this->getMockConnection('tcp://127.0.0.1:6379?role=master');
+        $slave = $this->getMockConnection('tcp://127.0.0.1:6380?role=slave');
+        $strategy = new Replication\ReplicationStrategy();
+        $factory = new Connection\Factory();
+
+        $master
+            ->expects($this->once())
+            ->method('isConnected')
+            ->willReturn(true);
+
+        $slave
+            ->expects($this->never())
+            ->method('write');
+
+        $master
+            ->expects($this->once())
+            ->method('write')
+            ->with($command->serializeCommand());
+
+        $replication = new SentinelReplication('svc', [$sentinel], $factory, $strategy);
+        $replication->add($master);
+        $replication->add($slave);
+
+        $replication->write($command->serializeCommand());
+    }
+
     public function connectionsProvider(): array
     {
         return [
@@ -1844,7 +2322,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->any())
             ->method('executeCommand')
             ->with($this->isRedisCommand(
-                'SENTINEL', ['slaves', 'svc']
+                'SENTINEL', ['replicas', 'svc']
             ))
             ->willReturn(
                 [

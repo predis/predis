@@ -12,14 +12,17 @@
 
 namespace Predis\Connection;
 
+use ArgumentCountError;
 use InvalidArgumentException;
 use Predis\ClientException;
 use Predis\Command\CommandInterface;
 use Predis\NotSupportedException;
+use Predis\Response\Error as ErrorResponse;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ServerException;
 use Relay\Exception as RelayException;
 use Relay\Relay;
+use TypeError;
 
 /**
  * This class provides the implementation of a Predis connection that
@@ -107,19 +110,26 @@ class RelayConnection extends AbstractConnection
     }
 
     /**
+     * Closes the connection even when Relay has already lost it, which clears
+     * what Relay keeps for it, such as an open MULTI.
+     *
      * {@inheritdoc}
      */
     public function disconnect()
     {
-        if ($this->client->isConnected()) {
+        try {
             $this->client->close();
+        } catch (RelayException $exception) {
+            // The connection is already closed.
         }
+
+        parent::disconnect();
     }
 
     /**
      * Checks if the Relay extension is loaded in PHP.
      */
-    private function assertExtensions()
+    private function assertExtensions(): void
     {
         if (!extension_loaded('relay')) {
             throw new NotSupportedException(
@@ -195,21 +205,55 @@ class RelayConnection extends AbstractConnection
 
         try {
             $name = $command->getId();
+            $arguments = $command->getArguments();
 
-            // When using compression or a serializer, we'll need a dedicated
-            // handler for `Predis\Command\RawCommand` calls, currently both
-            // parameters are unsupported until a future Relay release
+            // Relay accepts ACL credentials as a single [username, password] argument.
+            if ($name === 'AUTH' && count($arguments) === 2) {
+                $arguments = [$arguments];
+            }
+
+            if ($name === 'SELECT') {
+                return $this->select($arguments);
+            }
+
+            // Raw dispatch leaves values untouched. Serialization and compression
+            // are applied explicitly with pack() and unpack().
             return in_array($name, $this->atypicalCommands)
-                ? $this->client->{$name}(...$command->getArguments())
-                : $this->client->rawCommand($name, ...$command->getArguments());
+                ? $this->client->{$name}(...$arguments)
+                : $this->client->rawCommand($name, ...$arguments);
         } catch (RelayException $ex) {
+            // Relay throws when a watched key aborts EXEC, where Redis replies with a null array.
+            if ($command->getId() === 'EXEC' && strpos($ex->getMessage(), 'Transaction failed') === 0) {
+                return null;
+            }
+
             $exception = $this->onCommandError($ex, $command);
 
             if ($exception instanceof ErrorResponseInterface) {
-                return $exception;
+                return $exception instanceof ServerException
+                    ? $exception->toErrorResponse()
+                    : $exception;
             }
 
             throw $exception;
+        }
+    }
+
+    /**
+     * Relay's select() throws a TypeError for a non-integer database, where
+     * other connections get an error response from the server.
+     *
+     * @param  array $arguments
+     * @return mixed
+     */
+    protected function select(array $arguments)
+    {
+        try {
+            return $this->client->select(...$arguments);
+        } catch (ArgumentCountError $ex) {
+            throw $ex;
+        } catch (TypeError $ex) {
+            return new ErrorResponse('ERR value is not an integer or out of range');
         }
     }
 
@@ -221,7 +265,7 @@ class RelayConnection extends AbstractConnection
         $code = $exception->getCode();
         $message = $exception->getMessage();
 
-        if (strpos($message, 'RELAY_ERR_IO') !== false) {
+        if (strpos($message, 'RELAY_ERR_IO') !== false || strpos($message, 'RELAY_ERR_EOF') !== false) {
             return new ConnectionException($this, $message, $code, $exception);
         }
 
@@ -369,17 +413,33 @@ class RelayConnection extends AbstractConnection
      */
     public function connect()
     {
-        if (parent::connect() && $this->initCommands) {
-            foreach ($this->initCommands as $command) {
-                $response = $this->executeCommand($command);
+        if (!parent::connect()) {
+            return;
+        }
 
-                if ($response instanceof ErrorResponseInterface && ($command->getId() === 'CLIENT')) {
-                    // Do nothing on CLIENT SETINFO command failure
-                } elseif ($response instanceof ErrorResponseInterface) {
-                    $this->onConnectionError("`{$command->getId()}` failed: {$response->getMessage()}", 0);
-                }
+        foreach ($this->initCommands as $command) {
+            $response = $this->executeCommand($command);
+
+            if ($response instanceof ErrorResponseInterface && ($command->getId() === 'CLIENT')) {
+                // Do nothing on CLIENT SETINFO command failure
+            } elseif ($response instanceof ErrorResponseInterface) {
+                $this->onConnectionError(
+                    "`{$command->getId()}` failed: {$response->getMessage()}",
+                    0,
+                    new ServerException($response->getMessage())
+                );
             }
         }
+
+        foreach ($this->sessionCommands as $key => $command) {
+            $response = $this->executeCommand($command);
+
+            if ($response instanceof ErrorResponseInterface) {
+                unset($this->sessionCommands[$key]);
+            }
+        }
+
+        $this->onConnected();
     }
 
     /**

@@ -13,6 +13,7 @@
 namespace Predis\Command\Redis\Search;
 
 use Predis\Command\Argument\Search\SugAddArguments;
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\PredisCommandTestCase;
 
 /**
@@ -58,8 +59,21 @@ class FTSUGADD_Test extends PredisCommandTestCase
     }
 
     /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
-     * @group relay-resp3
      * @return void
      * @requiresRediSearchVersion >= 1.0.0
      */
@@ -100,6 +114,20 @@ class FTSUGADD_Test extends PredisCommandTestCase
             'with all arguments' => [
                 ['key', 'string', 1, (new SugAddArguments())->incr()->payload('payload')],
                 ['key', 'string', 1, 'INCR', 'PAYLOAD', 'payload'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with default arguments' => [
+                ['key', 'string', 1],
+                ['prefix:key', 'string', 1],
+            ],
+            'with all arguments' => [
+                ['key', 'string', 1, (new SugAddArguments())->incr()->payload('payload')],
+                ['prefix:key', 'string', 1, 'INCR', 'PAYLOAD', 'payload'],
             ],
         ];
     }

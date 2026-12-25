@@ -165,8 +165,8 @@ class Consumer implements Iterator
             return ' ';
         };
 
-        $event = preg_replace_callback('/ \(db (\d+)\) | \[(\d+) (.*?)\] /', $callback, $event, 1);
-        @[$timestamp, $command, $arguments] = explode(' ', $event, 3);
+        $event = preg_replace_callback('/\A\d+(?:\.\d+)?\K(?: \(db (\d+)\) | \[(\d+) (.*?)\] )/', $callback, $event, 1);
+        [$timestamp, $command, $arguments] = explode(' ', $event, 3) + ['', '', null];
 
         return (object) [
             'timestamp' => (float) $timestamp,

@@ -13,6 +13,7 @@
 namespace Predis\Command\Redis;
 
 use PHPUnit\Util\Test as TestUtil;
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 
 /**
@@ -57,6 +58,22 @@ class FCALL_RO_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -157,6 +174,24 @@ class FCALL_RO_Test extends PredisCommandTestCase
             'with provided keys and arguments' => [
                 ['function', ['key1', 'key2'], 'arg1', 'arg2'],
                 ['function', 2, 'key1', 'key2', 'arg1', 'arg2'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with keys and arguments' => [
+                ['function', ['key1', 'key2'], 'arg1', 'arg2'],
+                ['function', 2, 'prefix:key1', 'prefix:key2', 'arg1', 'arg2'],
+            ],
+            'with arguments only' => [
+                ['function', [], 'arg1', 'arg2'],
+                ['function', 0, 'arg1', 'arg2'],
+            ],
+            'without keys and arguments' => [
+                ['function', []],
+                ['function', 0],
             ],
         ];
     }

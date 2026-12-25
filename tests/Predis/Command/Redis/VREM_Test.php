@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 
 class VREM_Test extends PredisCommandTestCase
@@ -53,6 +54,19 @@ class VREM_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments(['key', 'elem']);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame(['prefix:key', 'elem'], $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @return void
      * @requiresRedisVersion >= 8.0.0
@@ -62,13 +76,13 @@ class VREM_Test extends PredisCommandTestCase
         $redis = $this->getClient();
 
         $this->assertTrue(
-            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', 10)
+            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1')
         );
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem2', 10)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem2')
         );
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem3', 10, true)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem3', null, true)
         );
 
         $this->assertTrue($redis->vrem('key', 'elem2'));
@@ -86,13 +100,13 @@ class VREM_Test extends PredisCommandTestCase
         $redis = $this->getResp3Client();
 
         $this->assertTrue(
-            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', 10)
+            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1')
         );
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem2', 10)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem2')
         );
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem3', 10, true)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem3', null, true)
         );
 
         $this->assertTrue($redis->vrem('key', 'elem2'));

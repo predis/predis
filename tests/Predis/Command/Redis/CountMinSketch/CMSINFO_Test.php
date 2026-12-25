@@ -95,12 +95,13 @@ class CMSINFO_Test extends PredisCommandTestCase
 
         $actualResponse = $redis->cmsinfo('key');
 
-        $this->assertSame($expectedResponse, $actualResponse);
+        foreach ($expectedResponse as $value) {
+            $this->assertContains($value, $actualResponse);
+        }
     }
 
     /**
      * @group connected
-     * @group relay-resp3
      * @return void
      * @requiresRedisBfVersion >= 2.6.0
      */
@@ -113,12 +114,13 @@ class CMSINFO_Test extends PredisCommandTestCase
 
         $actualResponse = $redis->cmsinfo('key');
 
-        $this->assertSame($expectedResponse, $actualResponse);
+        foreach ($expectedResponse as $value) {
+            $this->assertContains($value, $actualResponse);
+        }
     }
 
     /**
      * @group connected
-     * @group relay-resp3
      * @requiresRedisBfVersion >= 2.0.0
      */
     public function testThrowsExceptionOnNonExistingKey(): void

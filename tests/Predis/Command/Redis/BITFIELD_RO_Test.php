@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 class BITFIELD_RO_Test extends PredisCommandTestCase
 {
     /**
@@ -38,6 +40,22 @@ class BITFIELD_RO_Test extends PredisCommandTestCase
     {
         $command = $this->getCommand();
         $command->setArguments($actualArguments);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
 
         $this->assertSame($expectedArguments, $command->getArguments());
     }
@@ -70,6 +88,20 @@ class BITFIELD_RO_Test extends PredisCommandTestCase
             'with multiple encoding-offset entry' => [
                 ['key', ['encoding' => 'offset', 'encoding1' => 'offset1', 'encoding2' => 'offset2']],
                 ['key', 'GET', 'encoding', 'offset', 'GET', 'encoding1', 'offset1', 'GET', 'encoding2', 'offset2'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with key only' => [
+                ['key'],
+                ['prefix:key'],
+            ],
+            'with GET arguments' => [
+                ['key', ['u8' => 0, 'i16' => 4]],
+                ['prefix:key', 'GET', 'u8', 0, 'GET', 'i16', 4],
             ],
         ];
     }

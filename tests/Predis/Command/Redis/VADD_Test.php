@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 use UnexpectedValueException;
 
@@ -73,6 +74,20 @@ class VADD_Test extends PredisCommandTestCase
     }
 
     /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @return void
      * @requiresRedisVersion >= 8.0.0
@@ -83,31 +98,31 @@ class VADD_Test extends PredisCommandTestCase
 
         // Vector as blob string
         $this->assertTrue(
-            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', 10)
+            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2]), 'elem1', 10)
         );
         // Vector as array
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem2', 10)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem2', 10)
         );
         // With CAS
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem3', 10, true)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem3', 10, true)
         );
         // With quantisation
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem4', 10, true, VADD::QUANT_Q8)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem4', 10, true, VADD::QUANT_Q8)
         );
         // With attributes as JSON
         $this->assertTrue(
             $redis->vadd(
-                'key', [0.1, 0.2, 0.3, 0.4], 'elem5', 10, true, VADD::QUANT_Q8, null,
+                'key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem5', 10, true, VADD::QUANT_Q8, null,
                 '{"key1":"value1","key2":"value2"}'
             )
         );
         // With attributes as associative array
         $this->assertTrue(
             $redis->vadd(
-                'key', [0.1, 0.2, 0.3, 0.4], 'elem6', 10, true, VADD::QUANT_Q8, null,
+                'key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem6', 10, true, VADD::QUANT_Q8, null,
                 ['key1' => 'value1', 'key2' => 'value2']
             )
         );
@@ -124,31 +139,31 @@ class VADD_Test extends PredisCommandTestCase
 
         // Vector as blob string
         $this->assertTrue(
-            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', 10)
+            $redis->vadd('key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2]), 'elem1', 10)
         );
         // Vector as array
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem2', 10)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem2', 10)
         );
         // With CAS
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem3', 10, true)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem3', 10, true)
         );
         // With quantisation
         $this->assertTrue(
-            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4], 'elem4', 10, true, VADD::QUANT_Q8)
+            $redis->vadd('key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem4', 10, true, VADD::QUANT_Q8)
         );
         // With attributes as JSON
         $this->assertTrue(
             $redis->vadd(
-                'key', [0.1, 0.2, 0.3, 0.4], 'elem5', 10, true, VADD::QUANT_Q8, null,
+                'key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem5', 10, true, VADD::QUANT_Q8, null,
                 '{"key1":"value1","key2":"value2"}'
             )
         );
         // With attributes as associative array
         $this->assertTrue(
             $redis->vadd(
-                'key', [0.1, 0.2, 0.3, 0.4], 'elem6', 10, true, VADD::QUANT_Q8, null,
+                'key', [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], 'elem6', 10, true, VADD::QUANT_Q8, null,
                 ['key1' => 'value1', 'key2' => 'value2']
             )
         );
@@ -208,6 +223,20 @@ class VADD_Test extends PredisCommandTestCase
                     'key', [0.1, 0.2, 0.3], 'elem', null, false, VADD::QUANT_DEFAULT, null, null, 10,
                 ],
                 ['key', 'VALUES', 3, 0.1, 0.2, 0.3, 'elem', 'M', 10],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with vector values' => [
+                ['key', [0.1, 0.2, 0.3], 'elem'],
+                ['prefix:key', 'VALUES', 3, 0.1, 0.2, 0.3, 'elem'],
+            ],
+            'with FP32 blob and all options' => [
+                ['key', 'blob', 'elem', 2, true, VADD::QUANT_Q8, 100, ['attr' => 'value'], 16],
+                ['prefix:key', 'REDUCE', 2, 'FP32', 'blob', 'elem', 'CAS', 'Q8', 'EF', 100, 'SETATTR', '{"attr":"value"}', 'M', 16],
             ],
         ];
     }

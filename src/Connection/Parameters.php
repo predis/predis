@@ -115,6 +115,9 @@ class Parameters implements ParametersInterface
         }
 
         if (!$parsed = parse_url($uri)) {
+            // Mask everything up to the last "@" so the message never contains credentials.
+            $uri = preg_replace('/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is', '$1***@', $uri);
+
             throw new InvalidArgumentException("Invalid parameters URI: $uri");
         }
 
@@ -126,6 +129,15 @@ class Parameters implements ParametersInterface
             $parsed['host'] = substr($parsed['host'], 1, -1);
         }
 
+        $isRedisUri = stripos($uri, 'redis') === 0;
+
+        if ($isRedisUri) {
+            // Keep the credentials of the user information part apart from the
+            // query string, they are percent-encoded and take precedence over it.
+            $userinfo = array_intersect_key($parsed, ['user' => true, 'pass' => true]);
+            unset($parsed['user'], $parsed['pass']);
+        }
+
         if (isset($parsed['query'])) {
             parse_str($parsed['query'], $queryarray);
             unset($parsed['query']);
@@ -133,19 +145,16 @@ class Parameters implements ParametersInterface
             $parsed = array_merge($parsed, $queryarray);
         }
 
-        if (stripos($uri, 'redis') === 0) {
-            if (isset($parsed['user'])) {
-                if (strlen($parsed['user'])) {
-                    $parsed['username'] = $parsed['user'];
+        if ($isRedisUri) {
+            foreach (['user' => 'username', 'pass' => 'password'] as $key => $parameter) {
+                if (isset($userinfo[$key]) && strlen($userinfo[$key])) {
+                    $parsed[$parameter] = rawurldecode($userinfo[$key]);
+                } elseif (isset($parsed[$key]) && is_string($parsed[$key]) && strlen($parsed[$key])) {
+                    // Values from the query string are already decoded by parse_str().
+                    $parsed[$parameter] = $parsed[$key];
                 }
-                unset($parsed['user']);
-            }
 
-            if (isset($parsed['pass'])) {
-                if (strlen($parsed['pass'])) {
-                    $parsed['password'] = $parsed['pass'];
-                }
-                unset($parsed['pass']);
+                unset($parsed[$key]);
             }
 
             if (isset($parsed['path']) && preg_match('/^\/(\d+)(\/.*)?/', $parsed['path'], $path)) {

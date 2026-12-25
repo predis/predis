@@ -14,6 +14,7 @@ namespace Predis\Command\Redis\Search;
 
 use Predis\Command\Argument\Search\SugAddArguments;
 use Predis\Command\Argument\Search\SugGetArguments;
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\PredisCommandTestCase;
 
 /**
@@ -59,8 +60,21 @@ class FTSUGGET_Test extends PredisCommandTestCase
     }
 
     /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
-     * @group relay-resp3
      * @dataProvider suggestionProvider
      * @param  array $addArguments
      * @param  array $getArguments
@@ -185,6 +199,20 @@ class FTSUGGET_Test extends PredisCommandTestCase
                 ['key', 'hello', 2, (new SugAddArguments())->payload('payload')],
                 ['key', 'hellp', (new SugGetArguments())->fuzzy()->withScores()->withPayloads()],
                 ['hello', '290630304', 'payload'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with default arguments' => [
+                ['key', 'prefix'],
+                ['prefix:key', 'prefix'],
+            ],
+            'with all arguments' => [
+                ['key', 'prefix', (new SugGetArguments())->fuzzy()->withScores()->withPayloads()->max(5)],
+                ['prefix:key', 'prefix', 'FUZZY', 'WITHSCORES', 'WITHPAYLOADS', 'MAX', 5],
             ],
         ];
     }

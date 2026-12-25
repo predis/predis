@@ -14,8 +14,15 @@ namespace Predis\Transaction\Strategy;
 
 use PHPUnit\Framework\TestCase;
 use Predis\Command\CommandInterface;
+use Predis\Command\Redis\GET;
+use Predis\Command\Redis\SET;
+use Predis\Connection\ConnectionException;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Connection\Parameters;
+use Predis\Connection\RelayConnection;
+use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Response\Error;
+use Predis\Response\ServerException;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
 use Predis\TimeoutException;
@@ -33,9 +40,19 @@ class NodeConnectionStrategyTest extends TestCase
      */
     private $mockCommand;
 
+    /**
+     * @var bool
+     */
+    private $connected = true;
+
     protected function setUp(): void
     {
         $this->mockConnection = $this->getMockBuilder(NodeConnectionInterface::class)->getMock();
+        $this->mockConnection
+            ->method('isConnected')
+            ->willReturnCallback(function () {
+                return $this->connected;
+            });
         $this->mockCommand = $this->getMockBuilder(CommandInterface::class)->getMock();
     }
 
@@ -117,5 +134,339 @@ class NodeConnectionStrategyTest extends TestCase
         $strategy = new NodeConnectionStrategy($this->mockConnection, new MultiExecState());
 
         $this->assertEquals('OK', $strategy->unwatch());
+    }
+
+    /**
+     * @return void
+     */
+    public function testMultiIsRetriedUntilTheTransactionReachesTheConnection(): void
+    {
+        $failures = 0;
+        $this->mockConnection
+            ->expects($this->exactly(5))
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) use (&$failures) {
+                if ($command->getId() === 'MULTI' && $failures++ % 2 === 0) {
+                    throw new TimeoutException($this->mockConnection);
+                }
+
+                return $command->getId() === 'EXEC' ? [] : 'OK';
+            });
+
+        $this->mockConnection
+            ->expects($this->any())
+            ->method('getParameters')
+            ->willReturn(new Parameters(['retry' => new Retry(new ExponentialBackoff(1, 10), 3)]));
+
+        $strategy = new NodeConnectionStrategy($this->mockConnection, new MultiExecState());
+
+        $this->assertTrue($strategy->initializeTransaction());
+        $this->assertSame([], $strategy->executeTransaction());
+        $this->assertTrue($strategy->initializeTransaction());
+    }
+
+    /**
+     * @return void
+     */
+    public function testMultiIsRetriedAfterAFailedConnect(): void
+    {
+        $failed = false;
+        $this->mockConnection
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->willReturnCallback(function () use (&$failed) {
+                if (!$failed) {
+                    $failed = true;
+
+                    throw new StreamInitException('Connection refused');
+                }
+
+                return 'OK';
+            });
+
+        $this->mockConnection
+            ->expects($this->any())
+            ->method('getParameters')
+            ->willReturn(new Parameters(['retry' => new Retry(new ExponentialBackoff(1, 10), 3)]));
+
+        $strategy = new NodeConnectionStrategy($this->mockConnection, new MultiExecState());
+
+        $this->assertTrue($strategy->initializeTransaction());
+    }
+
+    /**
+     * @dataProvider transactionEnds
+     * @return void
+     */
+    public function testMultiIsRetriedAgainOnceTheTransactionEnds(string $end): void
+    {
+        $failMulti = false;
+        $this->mockConnection
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) use (&$failMulti) {
+                if ($command->getId() === 'MULTI' && $failMulti) {
+                    $failMulti = false;
+
+                    throw new TimeoutException($this->mockConnection);
+                }
+
+                if ($command->getId() === 'SET') {
+                    throw new ConnectionException($this->mockConnection, 'Connection lost');
+                }
+
+                return 'OK';
+            });
+
+        $this->mockConnection
+            ->expects($this->any())
+            ->method('getParameters')
+            ->willReturn(new Parameters(['retry' => new Retry(new ExponentialBackoff(1, 10), 3)]));
+
+        $strategy = new NodeConnectionStrategy($this->mockConnection, new MultiExecState());
+        $strategy->initializeTransaction();
+
+        switch ($end) {
+            case 'DISCARD':
+                $strategy->discard();
+                break;
+            case 'UNWATCH':
+                $strategy->unwatch();
+                break;
+        }
+
+        $failMulti = true;
+        $this->assertTrue($strategy->initializeTransaction());
+        $this->assertFalse($failMulti);
+    }
+
+    public function transactionEnds(): array
+    {
+        return [
+            'DISCARD' => ['DISCARD'],
+            'UNWATCH' => ['UNWATCH'],
+        ];
+    }
+
+    /**
+     * @return void
+     */
+    public function testCommandsAfterWatchFailUntilUnwatchOnceTheConnectionIsLost(): void
+    {
+        $sent = [];
+        $this->mockConnection
+            ->expects($this->exactly(3))
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) use (&$sent) {
+                $sent[] = $command->getId();
+
+                if ($sent === ['WATCH', 'GET']) {
+                    throw new TimeoutException($this->mockConnection);
+                }
+
+                return 'OK';
+            });
+
+        $this->mockConnection
+            ->expects($this->once())
+            ->method('disconnect')
+            ->willReturnCallback(function () {
+                $this->connected = false;
+            });
+
+        $this->mockConnection
+            ->expects($this->any())
+            ->method('getParameters')
+            ->willReturn(new Parameters(['retry' => new Retry(new ExponentialBackoff(1, 10), 3)]));
+
+        $state = new MultiExecState();
+        $state->flag(MultiExecState::CAS);
+        $strategy = new NodeConnectionStrategy($this->mockConnection, $state);
+        $strategy->watch(['foo']);
+
+        try {
+            $strategy->executeCommand(new GET());
+            $this->fail('Expected the connection error to reach the caller.');
+        } catch (TimeoutException $exception) {
+            // NOOP
+        }
+
+        try {
+            $strategy->executeCommand(new GET());
+            $this->fail('Expected the lost connection to reach the caller.');
+        } catch (ConnectionException $exception) {
+            $this->assertSame('The connection holding the transaction was lost.', $exception->getMessage());
+        }
+
+        $this->assertSame(['WATCH', 'GET'], $sent);
+
+        $this->assertEquals('OK', $strategy->unwatch());
+
+        $this->assertSame('OK', $strategy->executeCommand(new GET())->getResponse());
+        $this->assertSame(['WATCH', 'GET', 'GET'], $sent);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDiscardEndsATransactionWhoseConnectionWasLost(): void
+    {
+        $sent = [];
+        $this->mockConnection
+            ->expects($this->exactly(3))
+            ->method('executeCommand')
+            ->willReturnCallback(function (CommandInterface $command) use (&$sent) {
+                $sent[] = $command->getId();
+
+                if ($command->getId() === 'SET') {
+                    throw new ConnectionException($this->mockConnection, 'Connection lost');
+                }
+
+                return 'OK';
+            });
+
+        $this->mockConnection
+            ->expects($this->once())
+            ->method('disconnect')
+            ->willReturnCallback(function () {
+                $this->connected = false;
+            });
+
+        $this->mockConnection
+            ->expects($this->any())
+            ->method('getParameters')
+            ->willReturn(new Parameters(['retry' => new Retry(new ExponentialBackoff(1, 10), 3)]));
+
+        $strategy = new NodeConnectionStrategy($this->mockConnection, new MultiExecState());
+        $strategy->initializeTransaction();
+
+        try {
+            $strategy->executeCommand(new SET());
+            $this->fail('Expected the connection error to reach the caller.');
+        } catch (ConnectionException $exception) {
+            // NOOP
+        }
+
+        try {
+            $strategy->executeTransaction();
+            $this->fail('Expected EXEC to fail on the lost connection.');
+        } catch (ConnectionException $exception) {
+            $this->assertSame('The connection holding the transaction was lost.', $exception->getMessage());
+        }
+
+        $this->assertEquals('OK', $strategy->discard());
+        $this->assertSame(['MULTI', 'SET'], $sent);
+
+        $this->assertTrue($strategy->initializeTransaction());
+        $this->assertSame(['MULTI', 'SET', 'MULTI'], $sent);
+    }
+
+    /**
+     * @dataProvider rejectedExecReplies
+     * @return void
+     */
+    public function testRejectedExecClosesTheConnectionUnlessTheTransactionWasDiscarded(string $error, bool $closed): void
+    {
+        $this->mockConnection
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) use ($error) {
+                return $command->getId() === 'EXEC' ? new Error($error) : 'OK';
+            });
+
+        $this->mockConnection
+            ->expects($closed ? $this->once() : $this->never())
+            ->method('disconnect')
+            ->willReturnCallback(function () {
+                $this->connected = false;
+            });
+
+        $this->mockConnection
+            ->expects($this->any())
+            ->method('getParameters')
+            ->willReturn(new Parameters());
+
+        $strategy = new NodeConnectionStrategy($this->mockConnection, new MultiExecState());
+        $strategy->initializeTransaction();
+
+        try {
+            $strategy->executeTransaction();
+            $this->fail('Expected EXEC to fail.');
+        } catch (ServerException $exception) {
+            $this->assertSame($error, $exception->getMessage());
+        }
+
+        $this->assertTrue($strategy->initializeTransaction());
+    }
+
+    public function rejectedExecReplies(): array
+    {
+        return [
+            'transaction discarded' => [
+                'EXECABORT Transaction discarded because of previous errors.',
+                false,
+            ],
+            'EXEC rejected while MULTI stays open' => [
+                'BUSY Redis is busy running a script. You can only call SCRIPT KILL or SHUTDOWN NOSAVE.',
+                true,
+            ],
+        ];
+    }
+
+    /**
+     * @requires extension relay
+     * @dataProvider relayExecReplies
+     * @param mixed $reply
+     */
+    public function testRelayExecFailureIsHandledLikeOtherConnections($reply, bool $closed): void
+    {
+        $relay = $this->getMockBuilder(RelayConnection::class)->disableOriginalConstructor()->getMock();
+        $relay
+            ->method('executeCommand')
+            ->willReturnCallback(static function (CommandInterface $command) use ($reply) {
+                return $command->getId() === 'EXEC' ? $reply : 'OK';
+            });
+        $relay
+            ->method('isConnected')
+            ->willReturn(true);
+        $relay
+            ->method('getParameters')
+            ->willReturn(new Parameters());
+        $relay
+            ->expects($closed ? $this->once() : $this->never())
+            ->method('disconnect');
+
+        $state = new MultiExecState();
+        $state->flag(MultiExecState::CAS);
+        $strategy = new NodeConnectionStrategy($relay, $state);
+        $strategy->watch(['foo']);
+        $strategy->multi();
+
+        if ($reply === null) {
+            $this->assertNull($strategy->executeTransaction());
+
+            return;
+        }
+
+        try {
+            $strategy->executeTransaction();
+            $this->fail('Expected EXEC to fail.');
+        } catch (ServerException $exception) {
+            $this->assertSame($reply->getMessage(), $exception->getMessage());
+        }
+    }
+
+    public function relayExecReplies(): array
+    {
+        return [
+            'aborted by WATCH' => [null, false],
+            'transaction discarded' => [
+                new Error('EXECABORT Transaction discarded because of previous errors. (RELAY_ERR_REDIS; commands.c:17075)'),
+                false,
+            ],
+            'EXEC rejected while MULTI stays open' => [
+                new Error('BUSY Redis is busy running a script. You can only call SCRIPT KILL or SHUTDOWN NOSAVE. (RELAY_ERR_REDIS; commands.c:17075)'),
+                true,
+            ],
+        ];
     }
 }

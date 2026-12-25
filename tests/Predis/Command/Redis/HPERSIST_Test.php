@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 class HPERSIST_Test extends PredisCommandTestCase
 {
     /**
@@ -50,6 +52,23 @@ class HPERSIST_Test extends PredisCommandTestCase
 
         $this->assertSame(0, $command->parseResponse(0));
         $this->assertSame(1, $command->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $actualArguments = ['key', ['field1', 'field2']];
+        $prefix = 'prefix:';
+        $expectedArguments = ['prefix:key', 'FIELDS', 2, 'field1', 'field2'];
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**

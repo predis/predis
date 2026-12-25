@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 /**
  * @see http://redis.io/commands/object
@@ -25,5 +25,22 @@ class OBJECT_ extends RedisCommand
     public function getId()
     {
         return 'OBJECT';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $arguments = $this->getArguments();
+
+        // Only the subcommands taking a key have it as second argument (HELP has none).
+        if (
+            isset($arguments[0], $arguments[1])
+            && in_array(strtoupper((string) $arguments[0]), ['ENCODING', 'FREQ', 'IDLETIME', 'REFCOUNT'], true)
+        ) {
+            $arguments[1] = $prefix . $arguments[1];
+            $this->setRawArguments($arguments);
+        }
     }
 }

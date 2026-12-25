@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 
 class VGETATTR_Test extends PredisCommandTestCase
@@ -61,6 +62,19 @@ class VGETATTR_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments(['key', 'elem']);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame(['prefix:key', 'elem'], $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @return void
      * @requiresRedisVersion >= 8.0.0
@@ -71,7 +85,7 @@ class VGETATTR_Test extends PredisCommandTestCase
 
         $this->assertTrue(
             $redis->vadd(
-                'key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', 10, false,
+                'key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', null, false,
                 null, null, ['key' => 'value', 'key1' => 'value1']
             )
         );
@@ -95,7 +109,7 @@ class VGETATTR_Test extends PredisCommandTestCase
 
         $this->assertTrue(
             $redis->vadd(
-                'key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', 10, false,
+                'key', VectorUtility::toBlob([0.1, 0.2, 0.3, 0.4]), 'elem1', null, false,
                 null, null, ['key' => 'value', 'key1' => 'value1']
             )
         );

@@ -11,7 +11,8 @@
     beStrictAboutTestsThatDoNotTestAnything="true"
 >
     <php>
-        <ini name="error_reporting" value="E_ALL &amp; ~E_DEPRECATED"/>
+        <!-- E_ALL & ~E_DEPRECATED: ini_set() doesn't evaluate constant names and would set 0. -->
+        <ini name="error_reporting" value="24575"/>
     </php>
 
     <testsuites>
@@ -34,6 +35,7 @@
             <group>gears-cluster</group>
             <group>unprotected</group>
             <group>sentinel</group>
+            <group>otel</group>
             <!-- <group>connected</group> -->
             <!-- <group>disconnected</group> -->
             <!-- <group>commands</group> -->
@@ -55,6 +57,10 @@
         <const name="REDIS_PASSWORD" value="foobar" />
         <env name="USE_RELAY" value="false" />
         <env name="REDIS_STACK_SERVER_PORT" value="6479" />
+
+        <!-- OpenTelemetry collector: OTLP HTTP receiver and Prometheus exporter -->
+        <env name="OTEL_COLLECTOR_ENDPOINT" value="http://127.0.0.1:4318" />
+        <env name="OTEL_PROMETHEUS_ENDPOINT" value="http://127.0.0.1:8889/metrics" />
 
         <!-- Sentinel -->
         <const name="REDIS_SENTINEL_SERVICE" value="predis-test" />

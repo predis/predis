@@ -153,6 +153,20 @@ class ConnectionsTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testDoesNotCallStringNamingFunction(): void
+    {
+        $this->expectException('InvalidArgumentException');
+        $this->expectExceptionMessageMatches('/^.* does not recognize `time` as a supported configuration string$/');
+
+        $option = new Connections();
+        $options = $this->getMockBuilder('Predis\Configuration\OptionsInterface')->getMock();
+
+        $option->filter($options, 'time');
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testUsesParametersOptionToSetDefaultParameters(): void
     {
         $parameters = ['database' => 5, 'password' => 'mypassword'];

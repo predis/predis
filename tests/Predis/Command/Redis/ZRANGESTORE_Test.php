@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 class ZRANGESTORE_Test extends PredisCommandTestCase
@@ -50,6 +51,22 @@ class ZRANGESTORE_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -297,6 +314,24 @@ class ZRANGESTORE_Test extends PredisCommandTestCase
             ],
             'wrong LIMIT argument type' => [
                 0, -1, false, false, 'wrong value', 0, 0, 'Wrong limit argument type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'without optional arguments' => [
+                ['destination', 'source', 0, -1, false, false, false, 0, 0],
+                ['prefix:destination', 'prefix:source', 0, -1],
+            ],
+            'with BYLEX argument' => [
+                ['destination', 'source', '[a', '[z', 'bylex', false, false, 0, 0],
+                ['prefix:destination', 'prefix:source', '[a', '[z', 'BYLEX'],
+            ],
+            'with BYSCORE, REV and LIMIT arguments' => [
+                ['destination', 'source', 0, -1, 'byscore', true, true, 5, 10],
+                ['prefix:destination', 'prefix:source', 0, -1, 'BYSCORE', 'REV', 'LIMIT', 5, 10],
             ],
         ];
     }

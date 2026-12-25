@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 /**
  * @see http://redis.io/commands/touch
@@ -35,5 +35,13 @@ class TOUCH extends RedisCommand
         $arguments = self::normalizeArguments($arguments);
 
         parent::setArguments($arguments);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForAllArguments($prefix);
     }
 }

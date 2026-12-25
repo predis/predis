@@ -60,11 +60,11 @@ class Resp3StrategyTest extends PredisTestCase
      * @param  string $data
      * @return void
      */
-    public function testParseDataReturnsFloatInfinityOnInfinityOrNegativeInfinity(string $data): void
+    public function testParseDataReturnsFloatInfinityOnInfinityOrNegativeInfinity(string $data, float $expectedValue): void
     {
         $actualResponse = $this->strategy->parseData($data);
 
-        $this->assertInfinite($actualResponse);
+        $this->assertSame($expectedValue, $actualResponse);
     }
 
     /**
@@ -166,8 +166,8 @@ class Resp3StrategyTest extends PredisTestCase
     public function infinityProvider(): array
     {
         return [
-            'positive infinity' => [",inf\r\n"],
-            'negative infinity' => [",-inf\r\n"],
+            'positive infinity' => [",inf\r\n", INF],
+            'negative infinity' => [",-inf\r\n", -INF],
         ];
     }
 
@@ -189,6 +189,26 @@ class Resp3StrategyTest extends PredisTestCase
             'lower than integer limit' => [
                 "(34928903\r\n",
                 34928903,
+            ],
+            'integer limit' => [
+                "(9223372036854775807\r\n",
+                PHP_INT_MAX,
+            ],
+            'one above integer limit' => [
+                "(9223372036854775808\r\n",
+                9223372036854775808,
+            ],
+            'negative within integer limit' => [
+                "(-34928903\r\n",
+                -34928903,
+            ],
+            'negative integer limit' => [
+                "(-9223372036854775808\r\n",
+                PHP_INT_MIN,
+            ],
+            'negative below integer limit' => [
+                "(-3492890328409238509324850943850943825024385\r\n",
+                -3492890328409238509324850943850943825024385,
             ],
         ];
     }

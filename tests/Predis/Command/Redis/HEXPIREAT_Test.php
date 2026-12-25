@@ -85,9 +85,10 @@ class HEXPIREAT_Test extends PredisCommandTestCase
         $redis->hset(...$hashArgs);
 
         // Time should be calculated within a test, in data provider it will be pre-calculated before test execution.
+        // The expiry has to be at least 2 seconds ahead, 1 second can be only a few milliseconds away.
         $expireArgs[1] = time() + $expireArgs[1];
         $this->assertSame($expectedResponse, $redis->hexpireat(...$expireArgs));
-        $this->sleep(2);
+        $this->sleep(3);
         $this->assertSameValues($expectedHash, $redis->hgetall('hashkey'));
     }
 
@@ -101,14 +102,17 @@ class HEXPIREAT_Test extends PredisCommandTestCase
 
         $redis->hset('hashkey', 'field1', 'value1', 'field2', 'value2');
 
-        $this->assertSame([1, 1], $redis->hexpireat('hashkey', time() + 2, ['field1', 'field2']));
-        $this->assertSame([0, 0], $redis->hexpireat('hashkey', time() + 2, ['field1', 'field2'], 'NX'));
-        $this->assertSame([1, 1], $redis->hexpireat('hashkey', time() + 2, ['field1', 'field2'], 'XX'));
-        $this->assertSame([1, 1], $redis->hexpireat('hashkey', time() + 3, ['field1', 'field2'], 'GT'));
-        $this->assertSame([0, 0], $redis->hexpireat('hashkey', time() + 1, ['field1', 'field2'], 'GT'));
-        $this->assertSame([1, 1], $redis->hexpireat('hashkey', time() + 2, ['field1', 'field2'], 'LT'));
-        $this->assertSame([0, 0], $redis->hexpireat('hashkey', time() + 3, ['field1', 'field2'], 'LT'));
-        $this->assertSame([-2, -2], $redis->hexpireat('wrongkey', time() + 2, ['field1', 'field2']));
+        // Read the clock once: expiries computed from separate reads can end up equal when the second changes.
+        $now = time();
+
+        $this->assertSame([1, 1], $redis->hexpireat('hashkey', $now + 20, ['field1', 'field2']));
+        $this->assertSame([0, 0], $redis->hexpireat('hashkey', $now + 20, ['field1', 'field2'], 'NX'));
+        $this->assertSame([1, 1], $redis->hexpireat('hashkey', $now + 20, ['field1', 'field2'], 'XX'));
+        $this->assertSame([1, 1], $redis->hexpireat('hashkey', $now + 30, ['field1', 'field2'], 'GT'));
+        $this->assertSame([0, 0], $redis->hexpireat('hashkey', $now + 10, ['field1', 'field2'], 'GT'));
+        $this->assertSame([1, 1], $redis->hexpireat('hashkey', $now + 20, ['field1', 'field2'], 'LT'));
+        $this->assertSame([0, 0], $redis->hexpireat('hashkey', $now + 30, ['field1', 'field2'], 'LT'));
+        $this->assertSame([-2, -2], $redis->hexpireat('wrongkey', $now + 20, ['field1', 'field2']));
     }
 
     public function hashProvider(): array
@@ -116,19 +120,19 @@ class HEXPIREAT_Test extends PredisCommandTestCase
         return [
             'with all fields expired' => [
                 ['hashkey', 'field1', 'value1', 'field2', 'value2'],
-                ['hashkey', 1, ['field1', 'field2']],
+                ['hashkey', 2, ['field1', 'field2']],
                 [1, 1],
                 [],
             ],
             'with partial fields expired' => [
                 ['hashkey', 'field1', 'value1', 'field2', 'value2'],
-                ['hashkey', 1, ['field1']],
+                ['hashkey', 2, ['field1']],
                 [1],
                 ['field2' => 'value2'],
             ],
             'with incorrect fields' => [
                 ['hashkey', 'field1', 'value1', 'field2', 'value2'],
-                ['hashkey', 1, ['field3', 'field4']],
+                ['hashkey', 2, ['field3', 'field4']],
                 [-2, -2],
                 ['field2' => 'value2', 'field1' => 'value1'],
             ],
