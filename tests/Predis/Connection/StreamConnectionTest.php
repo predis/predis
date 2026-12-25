@@ -661,6 +661,47 @@ class StreamConnectionTest extends PredisConnectionTestCase
     }
 
     /**
+     * @dataProvider pushFrameBeforeReplyProvider
+     * @group disconnected
+     */
+    public function testReadResponseSkipsPushFramesThatAreNotTheReply(RawCommand $command, array $lines, $expectedResponse): void
+    {
+        $parameters = new Parameters(['protocol' => 3]);
+
+        $this->mockStreamFactory
+            ->expects($this->once())
+            ->method('createStream')
+            ->with($parameters)
+            ->willReturn($this->mockStream);
+
+        $this->mockStream
+            ->expects($this->exactly(count($lines)))
+            ->method('read')
+            ->with(-1)
+            ->willReturnOnConsecutiveCalls(...$lines);
+
+        $connection = new StreamConnection($parameters, $this->mockStreamFactory);
+
+        $this->assertEquals($expectedResponse, $connection->readResponse($command));
+    }
+
+    public function pushFrameBeforeReplyProvider(): array
+    {
+        return [
+            'invalidation before a reply' => [
+                new RawCommand('GET', ['key']),
+                [">2\r\n", "+invalidate\r\n", "+key\r\n", "+value\r\n"],
+                'value',
+            ],
+            'message before a subscribe confirmation' => [
+                new RawCommand('SUBSCRIBE', ['channel']),
+                [">3\r\n", "+message\r\n", "+channel\r\n", "+payload\r\n", ">3\r\n", "+subscribe\r\n", "+channel\r\n", ":1\r\n"],
+                new PushResponse(['subscribe', 'channel', 1]),
+            ],
+        ];
+    }
+
+    /**
      * @group disconnected
      */
     public function testHasDataToRead(): void
