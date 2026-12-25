@@ -63,10 +63,19 @@ class CommandChecklistTest extends PredisTestCase
     private const KEYS_NOT_ROUTED_IN_CLUSTER = ['MIGRATE', 'MOVE', 'WATCH'];
 
     /**
-     * Commands without client annotations: Client::monitor() is a method of
-     * its own and SENTINEL is only sent by the sentinel replication.
+     * Commands without client annotations: Client::monitor() and
+     * Client::quit() are methods of their own, and SENTINEL is only sent by
+     * the sentinel replication.
      */
-    private const NOT_ANNOTATED = ['MONITOR', 'SENTINEL'];
+    private const NOT_ANNOTATED = ['MONITOR', 'QUIT', 'SENTINEL'];
+
+    /**
+     * Methods whose parameters on ClientContextInterface differ from
+     * ClientInterface in name or number. Aligning them would break named
+     * arguments, so this is left for the next major version. Do not add
+     * methods to this list.
+     */
+    private const SIGNATURE_DIFFERENCES = ['del', 'eval', 'evalsha', 'mget', 'pfcount', 'vadd', 'watch'];
 
     /**
      * Read-only commands that are not read from replicas: TOUCH is meant to
@@ -170,10 +179,14 @@ class CommandChecklistTest extends PredisTestCase
                     continue;
                 }
 
-                if ($this->isContainerCommand($class)) {
+                if (!$this->isContainerCommand($class)) {
+                    $annotated = isset($methods[strtolower(rtrim($class->getShortName(), '_'))]);
+                } elseif ($interface === ClientInterface::class) {
+                    // Client::__get() returns container commands.
                     $annotated = isset($properties[strtolower(str_replace('.', '', $id))]);
                 } else {
-                    $annotated = isset($methods[strtolower(rtrim($class->getShortName(), '_'))]);
+                    // Pipelines and transactions have no __get(), only __call().
+                    continue;
                 }
 
                 if (!$annotated) {
@@ -190,20 +203,75 @@ class CommandChecklistTest extends PredisTestCase
      */
     public function testClientInterfacesHaveMatchingAnnotations(): void
     {
-        [$methods, $properties] = $this->getClientAnnotations(ClientInterface::class);
-        [$contextMethods, $contextProperties] = $this->getClientAnnotations(ClientContextInterface::class);
+        [$methods] = $this->getClientAnnotations(ClientInterface::class);
+        [$contextMethods] = $this->getClientAnnotations(ClientContextInterface::class);
 
         // Client::pipeline() is not available within pipelines and transactions.
         unset($methods['pipeline']);
 
         $this->assertSame([], array_keys(array_diff_key($methods, $contextMethods)), 'Methods annotated on ClientInterface but not on ClientContextInterface. ' . self::AGENTS);
         $this->assertSame([], array_keys(array_diff_key($contextMethods, $methods)), 'Methods annotated on ClientContextInterface but not on ClientInterface. ' . self::AGENTS);
-        $this->assertEquals($properties, $contextProperties, 'Properties that differ between ClientInterface and ClientContextInterface.');
 
-        foreach ($methods as $name => [$return, $parameters]) {
-            $this->assertSame($parameters, $contextMethods[$name][1], "Parameters of $name() differ between ClientInterface and ClientContextInterface. " . self::AGENTS);
+        $differences = [];
+
+        foreach ($methods as $name => [, $parameters]) {
             $this->assertSame('$this', $contextMethods[$name][0], "ClientContextInterface::$name() must return \$this. " . self::AGENTS);
+
+            if (!$this->haveMatchingParameters($parameters, $contextMethods[$name][1])) {
+                $differences[] = $name;
+            }
         }
+
+        sort($differences);
+
+        $this->assertSame(self::SIGNATURE_DIFFERENCES, $differences, 'Methods with parameters that differ between ClientInterface and ClientContextInterface (update SIGNATURE_DIFFERENCES only when removing methods from it). ' . self::AGENTS);
+    }
+
+    /**
+     * Compares the parameters of a method on ClientInterface with the same
+     * method on ClientContextInterface, which may leave out their types.
+     */
+    private function haveMatchingParameters(string $parameters, string $contextParameters): bool
+    {
+        $split = static function (string $parameters): array {
+            return $parameters === '' ? [] : array_map('trim', explode(',', $parameters));
+        };
+
+        // Returns the type, with its union members sorted, and the rest of a parameter.
+        $parse = static function (string $parameter): array {
+            if (!preg_match('/^(.*?)\s*((?:\.\.\.)?\$.*)$/', $parameter, $matches) || $matches[1] === '') {
+                return ['', $parameter];
+            }
+
+            $types = explode('|', ltrim($matches[1], '?'));
+
+            if ($matches[1][0] === '?' || preg_match('/=\s*null$/', $matches[2])) {
+                $types[] = 'null';
+            }
+
+            $types = array_unique($types);
+            sort($types);
+
+            return [implode('|', $types), $matches[2]];
+        };
+
+        $expected = $split($parameters);
+        $actual = $split($contextParameters);
+
+        if (count($expected) !== count($actual)) {
+            return false;
+        }
+
+        foreach ($expected as $i => $parameter) {
+            [$type, $rest] = $parse($parameter);
+            [$contextType, $contextRest] = $parse($actual[$i]);
+
+            if ($rest !== $contextRest || ($contextType !== '' && $contextType !== $type)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
