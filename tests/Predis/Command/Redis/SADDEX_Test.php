@@ -97,7 +97,8 @@ class SADDEX_Test extends PredisCommandTestCase
         int $ttlValue,
         float $timeout
     ): void {
-        $redis = $this->getClient();
+        // Relay caches the members until Redis deletes them, which can be some time after they expired
+        $redis = $this->createClient(['cache' => false]);
 
         // Absolute timestamps must be computed at run time, not when the data provider is built
         if ($ttlModifier === SADDEX::TTL_EXAT) {
