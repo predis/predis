@@ -1400,6 +1400,28 @@ class ClientTest extends PredisTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testPushFrameBeforeReplyIsNotTakenAsTheReplyResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+        $other = $this->createClient(['protocol' => 3], null, false);
+
+        $client->set('key:1', 'a');
+        $client->set('key:2', 'b');
+        $client->executeRaw(['CLIENT', 'TRACKING', 'ON']);
+        $client->get('key:1');
+
+        $other->set('key:1', 'c');
+
+        $this->assertSame('b', $client->get('key:2'));
+        $this->assertSame('c', $client->get('key:1'));
+        $this->assertSame('b', $client->get('key:2'));
+    }
+
+    /**
+     * @group connected
      * @requiresRedisVersion >= 5.0.0
      */
     public function testClientsCreateDifferentPersistentConnections(): void
