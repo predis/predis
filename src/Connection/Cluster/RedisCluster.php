@@ -875,9 +875,8 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
      */
     public function read()
     {
-        // Same timeout as a blocking read on a node: read_write_timeout, or
-        // PHP's default socket timeout when it is not set.
-        $timeout = (float) ($this->connectionParameters->read_write_timeout ?? ini_get('default_socket_timeout'));
+        $first = reset($this->pool);
+        $timeout = $first ? (float) ($first->getParameters()->read_write_timeout ?? ini_get('default_socket_timeout')) : 0;
         $deadline = $timeout > 0 ? microtime(true) + $timeout : null;
 
         while (true) {
@@ -887,8 +886,8 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
                 }
             }
 
-            if ($deadline !== null && $this->pool && microtime(true) >= $deadline) {
-                throw new TimeoutException(reset($this->pool));
+            if ($deadline !== null && microtime(true) >= $deadline) {
+                throw new TimeoutException($first);
             }
 
             usleep($this->readTimeout);

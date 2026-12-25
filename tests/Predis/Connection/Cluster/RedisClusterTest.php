@@ -654,7 +654,7 @@ class RedisClusterTest extends PredisTestCase
      */
     public function testReadThrowsTimeoutExceptionWhenNoConnectionHasDataToRead(): void
     {
-        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?read_write_timeout=0.01');
         $connection1
             ->expects($this->atLeastOnce())
             ->method('hasDataToRead')
@@ -663,7 +663,7 @@ class RedisClusterTest extends PredisTestCase
             ->expects($this->never())
             ->method('read');
 
-        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380?read_write_timeout=0.01');
         $connection2
             ->expects($this->atLeastOnce())
             ->method('hasDataToRead')
@@ -672,7 +672,7 @@ class RedisClusterTest extends PredisTestCase
             ->expects($this->never())
             ->method('read');
 
-        $cluster = new RedisCluster(new Connection\Factory(), new Parameters(['read_write_timeout' => 0.01]));
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
         $cluster->add($connection1);
         $cluster->add($connection2);
 

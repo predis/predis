@@ -465,7 +465,6 @@ class StreamTest extends TestCase
         fwrite($remote, "+first\r\n+second\r\n");
         $this->assertTrue($stream->hasDataToRead());
 
-        // The second line is now in PHP's read buffer, not in the socket.
         $this->assertSame("+first\r\n", $stream->read(-1));
         $this->assertTrue($stream->hasDataToRead());
 

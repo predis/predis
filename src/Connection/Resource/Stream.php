@@ -304,7 +304,8 @@ class Stream implements StreamInterface
 
     /**
      * Checks without blocking whether the stream has data to read, including
-     * data buffered by PHP, or has reached EOF.
+     * data buffered by PHP, or has reached EOF. A failed check counts as ready,
+     * so that the caller falls back to a blocking read.
      *
      * @return bool
      * @throws RuntimeException
@@ -317,10 +318,21 @@ class Stream implements StreamInterface
 
         $read = [$this->stream];
         $write = $except = null;
+        $failed = false;
 
-        // A failed select, e.g. on a descriptor above FD_SETSIZE, counts as
-        // ready so that the caller falls back to a blocking read.
-        return @stream_select($read, $write, $except, 0) !== 0;
+        set_error_handler(static function () use (&$failed): bool {
+            $failed = true;
+
+            return true;
+        });
+
+        try {
+            $ready = stream_select($read, $write, $except, 0);
+        } finally {
+            restore_error_handler();
+        }
+
+        return $ready !== 0 || $failed;
     }
 
     /**

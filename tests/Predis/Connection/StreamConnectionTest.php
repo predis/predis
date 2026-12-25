@@ -684,6 +684,8 @@ class StreamConnectionTest extends PredisConnectionTestCase
 
         fwrite($remote, "+OK\r\n");
         $this->assertTrue($connection->hasDataToRead());
+
+        fclose($remote);
     }
 
     /**
