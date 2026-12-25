@@ -220,12 +220,13 @@ abstract class AbstractConnection implements NodeConnectionInterface
 
     /**
      * {@inheritdoc}
+     *
+     * Skips RESP3 push frames that arrive before the reply, e.g. client-side
+     * caching invalidations. Only the (un)subscribe commands are answered with
+     * a push frame, which has the type of the command.
      */
     public function readResponse(CommandInterface $command)
     {
-        // RESP3 push frames, e.g. client-side caching invalidations or Pub/Sub
-        // messages, can arrive before any reply. Only the (un)subscribe commands
-        // are answered with a push frame, which has the type of the command.
         do {
             $response = $this->read();
         } while (

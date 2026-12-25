@@ -688,9 +688,9 @@ class StreamConnectionTest extends PredisConnectionTestCase
     public function pushFrameBeforeReplyProvider(): array
     {
         return [
-            'invalidation before a reply' => [
+            'invalidations before a reply' => [
                 new RawCommand('GET', ['key']),
-                [">2\r\n", "+invalidate\r\n", "+key\r\n", "+value\r\n"],
+                [">2\r\n", "+invalidate\r\n", "*1\r\n", "+key\r\n", ">2\r\n", "+invalidate\r\n", "*1\r\n", "+other\r\n", "+value\r\n"],
                 'value',
             ],
             'message before a subscribe confirmation' => [

@@ -1413,7 +1413,6 @@ class ClientTest extends PredisTestCase
         $client->executeRaw(['CLIENT', 'TRACKING', 'ON']);
         $client->get('key:1');
 
-        // Sends an invalidation for key:1 to $client, ahead of its next reply.
         $other->set('key:1', 'c');
 
         $this->assertSame('b', $client->get('key:2'));
