@@ -286,7 +286,110 @@ abstract class ClusterStrategy implements StrategyInterface
             'VSIM' => $getKeyFromFirstArgument,
 
             /* commands operating on time series */
+            'TS.ADD' => $getKeyFromFirstArgument,
+            'TS.ALTER' => $getKeyFromFirstArgument,
+            'TS.CREATE' => $getKeyFromFirstArgument,
+            'TS.CREATERULE' => [$this, 'getKeyFromFirstTwoKeys'],
+            'TS.DECRBY' => $getKeyFromFirstArgument,
+            'TS.DEL' => $getKeyFromFirstArgument,
+            'TS.DELETERULE' => [$this, 'getKeyFromFirstTwoKeys'],
+            'TS.GET' => $getKeyFromFirstArgument,
+            'TS.INCRBY' => $getKeyFromFirstArgument,
+            'TS.INFO' => $getKeyFromFirstArgument,
+            'TS.MADD' => [$this, 'getKeyFromTripletArguments'],
+            'TS.NRANGE' => [$this, 'getKeyFromNumkeysCommands'],
+            'TS.NREVRANGE' => [$this, 'getKeyFromNumkeysCommands'],
+            'TS.RANGE' => $getKeyFromFirstArgument,
             'TS.READ' => $getKeyFromFirstArgument,
+            'TS.REVRANGE' => $getKeyFromFirstArgument,
+
+            /* commands operating on JSON documents */
+            'JSON.ARRAPPEND' => $getKeyFromFirstArgument,
+            'JSON.ARRINDEX' => $getKeyFromFirstArgument,
+            'JSON.ARRINSERT' => $getKeyFromFirstArgument,
+            'JSON.ARRLEN' => $getKeyFromFirstArgument,
+            'JSON.ARRPOP' => $getKeyFromFirstArgument,
+            'JSON.ARRTRIM' => $getKeyFromFirstArgument,
+            'JSON.CLEAR' => $getKeyFromFirstArgument,
+            'JSON.DEBUG' => [$this, 'getKeyFromObjectCommand'],
+            'JSON.DEL' => $getKeyFromFirstArgument,
+            'JSON.FORGET' => $getKeyFromFirstArgument,
+            'JSON.GET' => $getKeyFromFirstArgument,
+            'JSON.MERGE' => $getKeyFromFirstArgument,
+            'JSON.MGET' => [$this, 'getKeyFromJsonMgetCommand'],
+            'JSON.MSET' => [$this, 'getKeyFromTripletArguments'],
+            'JSON.NUMINCRBY' => $getKeyFromFirstArgument,
+            'JSON.OBJKEYS' => $getKeyFromFirstArgument,
+            'JSON.OBJLEN' => $getKeyFromFirstArgument,
+            'JSON.RESP' => $getKeyFromFirstArgument,
+            'JSON.SET' => $getKeyFromFirstArgument,
+            'JSON.STRAPPEND' => $getKeyFromFirstArgument,
+            'JSON.STRLEN' => $getKeyFromFirstArgument,
+            'JSON.TOGGLE' => $getKeyFromFirstArgument,
+            'JSON.TYPE' => $getKeyFromFirstArgument,
+
+            /* commands operating on Bloom filters */
+            'BF.ADD' => $getKeyFromFirstArgument,
+            'BF.EXISTS' => $getKeyFromFirstArgument,
+            'BF.INFO' => $getKeyFromFirstArgument,
+            'BF.INSERT' => $getKeyFromFirstArgument,
+            'BF.LOADCHUNK' => $getKeyFromFirstArgument,
+            'BF.MADD' => $getKeyFromFirstArgument,
+            'BF.MEXISTS' => $getKeyFromFirstArgument,
+            'BF.RESERVE' => $getKeyFromFirstArgument,
+            'BF.SCANDUMP' => $getKeyFromFirstArgument,
+
+            /* commands operating on Cuckoo filters */
+            'CF.ADD' => $getKeyFromFirstArgument,
+            'CF.ADDNX' => $getKeyFromFirstArgument,
+            'CF.COUNT' => $getKeyFromFirstArgument,
+            'CF.DEL' => $getKeyFromFirstArgument,
+            'CF.EXISTS' => $getKeyFromFirstArgument,
+            'CF.INFO' => $getKeyFromFirstArgument,
+            'CF.INSERT' => $getKeyFromFirstArgument,
+            'CF.INSERTNX' => $getKeyFromFirstArgument,
+            'CF.LOADCHUNK' => $getKeyFromFirstArgument,
+            'CF.MEXISTS' => $getKeyFromFirstArgument,
+            'CF.RESERVE' => $getKeyFromFirstArgument,
+            'CF.SCANDUMP' => $getKeyFromFirstArgument,
+
+            /* commands operating on Count-Min sketches */
+            'CMS.INCRBY' => $getKeyFromFirstArgument,
+            'CMS.INFO' => $getKeyFromFirstArgument,
+            'CMS.INITBYDIM' => $getKeyFromFirstArgument,
+            'CMS.INITBYPROB' => $getKeyFromFirstArgument,
+            'CMS.MERGE' => [$this, 'getKeyFromZsetAggregationCommands'],
+            'CMS.QUERY' => $getKeyFromFirstArgument,
+
+            /* commands operating on t-digest sketches */
+            'TDIGEST.ADD' => $getKeyFromFirstArgument,
+            'TDIGEST.BYRANK' => $getKeyFromFirstArgument,
+            'TDIGEST.BYREVRANK' => $getKeyFromFirstArgument,
+            'TDIGEST.CDF' => $getKeyFromFirstArgument,
+            'TDIGEST.CREATE' => $getKeyFromFirstArgument,
+            'TDIGEST.INFO' => $getKeyFromFirstArgument,
+            'TDIGEST.MAX' => $getKeyFromFirstArgument,
+            'TDIGEST.MERGE' => [$this, 'getKeyFromZsetAggregationCommands'],
+            'TDIGEST.MIN' => $getKeyFromFirstArgument,
+            'TDIGEST.QUANTILE' => $getKeyFromFirstArgument,
+            'TDIGEST.RANK' => $getKeyFromFirstArgument,
+            'TDIGEST.RESET' => $getKeyFromFirstArgument,
+            'TDIGEST.REVRANK' => $getKeyFromFirstArgument,
+            'TDIGEST.TRIMMED_MEAN' => $getKeyFromFirstArgument,
+
+            /* commands operating on Top-K sketches */
+            'TOPK.ADD' => $getKeyFromFirstArgument,
+            'TOPK.INCRBY' => $getKeyFromFirstArgument,
+            'TOPK.INFO' => $getKeyFromFirstArgument,
+            'TOPK.LIST' => $getKeyFromFirstArgument,
+            'TOPK.QUERY' => $getKeyFromFirstArgument,
+            'TOPK.RESERVE' => $getKeyFromFirstArgument,
+
+            /* commands operating on search suggestion dictionaries */
+            'FT.SUGADD' => $getKeyFromFirstArgument,
+            'FT.SUGDEL' => $getKeyFromFirstArgument,
+            'FT.SUGGET' => $getKeyFromFirstArgument,
+            'FT.SUGLEN' => $getKeyFromFirstArgument,
 
             /* commands operating on HyperLogLog */
             'PFADD' => $getKeyFromFirstArgument,
@@ -467,7 +570,8 @@ abstract class ClusterStrategy implements StrategyInterface
     }
 
     /**
-     * Extracts the key from the OBJECT command, where it follows the subcommand.
+     * Extracts the key from commands where it follows a subcommand (e.g. OBJECT
+     * ENCODING and JSON.DEBUG MEMORY).
      *
      * @param CommandInterface $command Command instance.
      *
@@ -545,6 +649,49 @@ abstract class ClusterStrategy implements StrategyInterface
         for ($i = 0; $i < count($pairs); $i += 2) {
             $keys[] = $pairs[$i];
         }
+
+        if (!$this->checkSameSlotForKeys($keys)) {
+            return null;
+        }
+
+        return $keys[0];
+    }
+
+    /**
+     * Extracts the key from commands that take each key with two other
+     * arguments (e.g. JSON.MSET and TS.MADD).
+     *
+     * @param CommandInterface $command Command instance.
+     *
+     * @return string|null
+     */
+    protected function getKeyFromTripletArguments(CommandInterface $command)
+    {
+        $arguments = $command->getArguments();
+        $keys = [];
+
+        for ($i = 0, $count = count($arguments); $i < $count; $i += 3) {
+            $keys[] = $arguments[$i];
+        }
+
+        if (!$this->checkSameSlotForKeys($keys)) {
+            return null;
+        }
+
+        return $keys[0];
+    }
+
+    /**
+     * Extracts the key from the JSON.MGET command, where the keys are followed
+     * by a path.
+     *
+     * @param CommandInterface $command Command instance.
+     *
+     * @return string|null
+     */
+    protected function getKeyFromJsonMgetCommand(CommandInterface $command)
+    {
+        $keys = array_slice($command->getArguments(), 0, -1);
 
         if (!$this->checkSameSlotForKeys($keys)) {
             return null;
@@ -669,7 +816,9 @@ abstract class ClusterStrategy implements StrategyInterface
     }
 
     /**
-     * Extracts the key from ZDIFFSTORE, ZINTERSTORE and ZUNIONSTORE commands.
+     * Extracts the key from commands where the destination key is followed by
+     * the number of source keys and the source keys (e.g. ZUNIONSTORE and
+     * CMS.MERGE).
      *
      * @param CommandInterface $command Command instance.
      *

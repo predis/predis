@@ -15,6 +15,7 @@ namespace Predis\Cluster;
 use PHPUnit\Framework\MockObject\MockObject;
 use Predis\Command\Argument\Geospatial\ByRadius;
 use Predis\Command\Argument\Geospatial\FromMember;
+use Predis\Command\RawCommand;
 use PredisTestCase;
 
 class RedisStrategyTest extends PredisTestCase
@@ -621,6 +622,91 @@ class RedisStrategyTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testKeysForModuleCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $arguments = [
+            'TS.ADD' => ['key', '*', 1.0],
+            'TS.DECRBY' => ['key', 1.0],
+            'TS.INCRBY' => ['key', 1.0],
+            'TS.RANGE' => ['key', '-', '+'],
+            'TS.REVRANGE' => ['key', '-', '+'],
+            'FT.SUGADD' => ['key', 'string', 1.0],
+            'FT.SUGGET' => ['key', 'prefix'],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-module') as $commandID) {
+            $command = $commands->create(str_replace('.', '', $commandID), $arguments[$commandID] ?? ['key']);
+            $this->assertSame($commandID, $command->getId());
+            $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForModuleMultipleKeysCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = $this->getModuleMultipleKeysArguments('{key}:1', '{key}:2');
+
+        foreach ($this->getExpectedCommands('keys-module-multiple') as $commandID) {
+            $command = $commands->create(str_replace('.', '', $commandID), $arguments[$commandID]);
+            $this->assertSame($commandID, $command->getId());
+            $this->assertSame($strategy->getSlotByKey('{key}'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnModuleMultipleKeysCommandsWithDifferentSlots(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = $this->getModuleMultipleKeysArguments('key:1', 'key:2');
+
+        foreach ($this->getExpectedCommands('keys-module-multiple') as $commandID) {
+            $command = $commands->create(str_replace('.', '', $commandID), $arguments[$commandID]);
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForJsonDebugCommand(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $command = $commands->create('JSONDEBUG', ['MEMORY', 'key', '$']);
+        $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command));
+
+        $command = $commands->create('JSONDEBUG', ['HELP']);
+        $this->assertNull($strategy->getSlot($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnTimeSeriesCommandsQueryingAllKeys(): void
+    {
+        $strategy = $this->getClusterStrategy();
+
+        // These select keys by label filters, which span all nodes.
+        foreach (['TS.MGET', 'TS.MRANGE', 'TS.MREVRANGE', 'TS.QUERYINDEX', 'TS.QUERYLABELS'] as $commandID) {
+            $command = RawCommand::create($commandID, 'FILTER', 'label=value');
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testUnsettingCommandHandler(): void
     {
         /** @var RedisStrategy */
@@ -715,6 +801,24 @@ class RedisStrategyTest extends PredisTestCase
             'FCALL' => ['function', [$key1, $key2], 'argument'],
             'FCALL_RO' => ['function', [$key1, $key2], 'argument'],
             'GEOSEARCHSTORE' => [$key1, $key2, new FromMember('member'), new ByRadius(10, 'km')],
+        ];
+    }
+
+    /**
+     * Returns arguments using both keys for each command of the "keys-module-multiple" type.
+     */
+    protected function getModuleMultipleKeysArguments(string $key1, string $key2): array
+    {
+        return [
+            'TS.CREATERULE' => [$key1, $key2, 'avg', 1000],
+            'TS.DELETERULE' => [$key1, $key2],
+            'TS.MADD' => [$key1, '*', 1.0, $key2, '*', 2.0],
+            'TS.NRANGE' => [[$key1, $key2], '-', '+'],
+            'TS.NREVRANGE' => [[$key1, $key2], '-', '+'],
+            'JSON.MGET' => [[$key1, $key2], '$'],
+            'JSON.MSET' => [$key1, '$', '1', $key2, '$', '2'],
+            'CMS.MERGE' => [$key1, [$key2]],
+            'TDIGEST.MERGE' => [$key1, [$key2]],
         ];
     }
 
@@ -975,7 +1079,110 @@ class RedisStrategyTest extends PredisTestCase
             'VSIM' => 'keys-vector',
 
             /* commands operating on time series */
+            'TS.ADD' => 'keys-module',
+            'TS.ALTER' => 'keys-module',
+            'TS.CREATE' => 'keys-module',
+            'TS.CREATERULE' => 'keys-module-multiple',
+            'TS.DECRBY' => 'keys-module',
+            'TS.DEL' => 'keys-module',
+            'TS.DELETERULE' => 'keys-module-multiple',
+            'TS.GET' => 'keys-module',
+            'TS.INCRBY' => 'keys-module',
+            'TS.INFO' => 'keys-module',
+            'TS.MADD' => 'keys-module-multiple',
+            'TS.NRANGE' => 'keys-module-multiple',
+            'TS.NREVRANGE' => 'keys-module-multiple',
+            'TS.RANGE' => 'keys-module',
             'TS.READ' => 'keys-first',
+            'TS.REVRANGE' => 'keys-module',
+
+            /* commands operating on JSON documents */
+            'JSON.ARRAPPEND' => 'keys-module',
+            'JSON.ARRINDEX' => 'keys-module',
+            'JSON.ARRINSERT' => 'keys-module',
+            'JSON.ARRLEN' => 'keys-module',
+            'JSON.ARRPOP' => 'keys-module',
+            'JSON.ARRTRIM' => 'keys-module',
+            'JSON.CLEAR' => 'keys-module',
+            'JSON.DEBUG' => 'keys-module-subcommand',
+            'JSON.DEL' => 'keys-module',
+            'JSON.FORGET' => 'keys-module',
+            'JSON.GET' => 'keys-module',
+            'JSON.MERGE' => 'keys-module',
+            'JSON.MGET' => 'keys-module-multiple',
+            'JSON.MSET' => 'keys-module-multiple',
+            'JSON.NUMINCRBY' => 'keys-module',
+            'JSON.OBJKEYS' => 'keys-module',
+            'JSON.OBJLEN' => 'keys-module',
+            'JSON.RESP' => 'keys-module',
+            'JSON.SET' => 'keys-module',
+            'JSON.STRAPPEND' => 'keys-module',
+            'JSON.STRLEN' => 'keys-module',
+            'JSON.TOGGLE' => 'keys-module',
+            'JSON.TYPE' => 'keys-module',
+
+            /* commands operating on Bloom filters */
+            'BF.ADD' => 'keys-module',
+            'BF.EXISTS' => 'keys-module',
+            'BF.INFO' => 'keys-module',
+            'BF.INSERT' => 'keys-module',
+            'BF.LOADCHUNK' => 'keys-module',
+            'BF.MADD' => 'keys-module',
+            'BF.MEXISTS' => 'keys-module',
+            'BF.RESERVE' => 'keys-module',
+            'BF.SCANDUMP' => 'keys-module',
+
+            /* commands operating on Cuckoo filters */
+            'CF.ADD' => 'keys-module',
+            'CF.ADDNX' => 'keys-module',
+            'CF.COUNT' => 'keys-module',
+            'CF.DEL' => 'keys-module',
+            'CF.EXISTS' => 'keys-module',
+            'CF.INFO' => 'keys-module',
+            'CF.INSERT' => 'keys-module',
+            'CF.INSERTNX' => 'keys-module',
+            'CF.LOADCHUNK' => 'keys-module',
+            'CF.MEXISTS' => 'keys-module',
+            'CF.RESERVE' => 'keys-module',
+            'CF.SCANDUMP' => 'keys-module',
+
+            /* commands operating on Count-Min sketches */
+            'CMS.INCRBY' => 'keys-module',
+            'CMS.INFO' => 'keys-module',
+            'CMS.INITBYDIM' => 'keys-module',
+            'CMS.INITBYPROB' => 'keys-module',
+            'CMS.MERGE' => 'keys-module-multiple',
+            'CMS.QUERY' => 'keys-module',
+
+            /* commands operating on t-digest sketches */
+            'TDIGEST.ADD' => 'keys-module',
+            'TDIGEST.BYRANK' => 'keys-module',
+            'TDIGEST.BYREVRANK' => 'keys-module',
+            'TDIGEST.CDF' => 'keys-module',
+            'TDIGEST.CREATE' => 'keys-module',
+            'TDIGEST.INFO' => 'keys-module',
+            'TDIGEST.MAX' => 'keys-module',
+            'TDIGEST.MERGE' => 'keys-module-multiple',
+            'TDIGEST.MIN' => 'keys-module',
+            'TDIGEST.QUANTILE' => 'keys-module',
+            'TDIGEST.RANK' => 'keys-module',
+            'TDIGEST.RESET' => 'keys-module',
+            'TDIGEST.REVRANK' => 'keys-module',
+            'TDIGEST.TRIMMED_MEAN' => 'keys-module',
+
+            /* commands operating on Top-K sketches */
+            'TOPK.ADD' => 'keys-module',
+            'TOPK.INCRBY' => 'keys-module',
+            'TOPK.INFO' => 'keys-module',
+            'TOPK.LIST' => 'keys-module',
+            'TOPK.QUERY' => 'keys-module',
+            'TOPK.RESERVE' => 'keys-module',
+
+            /* commands operating on search suggestion dictionaries */
+            'FT.SUGADD' => 'keys-module',
+            'FT.SUGDEL' => 'keys-module',
+            'FT.SUGGET' => 'keys-module',
+            'FT.SUGLEN' => 'keys-module',
 
             /* commands operating on HyperLogLog */
             'PFADD' => 'keys-first',
