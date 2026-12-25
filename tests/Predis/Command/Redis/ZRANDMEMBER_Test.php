@@ -15,7 +15,7 @@ namespace Predis\Command\Redis;
 use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 
-class ZRANDMEMBER_test extends PredisCommandTestCase
+class ZRANDMEMBER_Test extends PredisCommandTestCase
 {
     /**
      * {@inheritDoc}

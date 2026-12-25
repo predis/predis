@@ -15,7 +15,7 @@ namespace Predis\Command\Redis;
 use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 
-class ZDIFF_test extends PredisCommandTestCase
+class ZDIFF_Test extends PredisCommandTestCase
 {
     /**
      * {@inheritDoc}

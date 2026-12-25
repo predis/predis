@@ -10,6 +10,7 @@
 - Handle warnings from opening connections and TLS handshakes with a local error handler instead of `@`, so they no longer reach the application's error handler, and include the OpenSSL error in the exception of a failed TLS handshake (#1770)
 
 ### Fixed
+- Fixed missing `ClientInterface` and `ClientContextInterface` annotations for `RESTORE`, `MIGRATE`, `SUBSTR`, `PSUBSCRIBE`, `PUNSUBSCRIBE` and the `CLUSTER` container, and `ClientContextInterface` annotations of `hgetex()`, `zrem()` and `vdim()` that did not accept all their arguments (#1824)
 - Fixed `CLIENT LIST` values containing `=` being cut off at the first `=` (#1770)
 - Fixed a fractional `read_write_timeout` raising an implicit float to int conversion deprecation on PHP 8.1+ (#1770)
 - Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit or backoff, and retrying `-READONLY` on the node that sent it (#1810)
@@ -18,6 +19,7 @@
 - Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
 - Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
 - Fixed `LPUSH`, `LPUSHX`, `RPUSH` and `RPUSHX` annotations to accept a single string and variadic values in addition to an array (#1669)
+- Restored the `@no-named-arguments` annotation on `ClientInterface` and added it to `ClientContextInterface` (#1825)
 
 ## v3.8.2 (2026-12-18)
 ### Changed
