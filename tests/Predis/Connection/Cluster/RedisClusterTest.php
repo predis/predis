@@ -24,6 +24,7 @@ use Predis\Connection\StreamConnection;
 use Predis\Response;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
+use Predis\TimeoutException;
 use PredisTestCase;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -646,6 +647,38 @@ class RedisClusterTest extends PredisTestCase
         $cluster->add($connection2);
 
         $cluster->readResponse($command);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadThrowsTimeoutExceptionWhenNoConnectionHasDataToRead(): void
+    {
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?read_write_timeout=0.01');
+        $connection1
+            ->expects($this->atLeastOnce())
+            ->method('hasDataToRead')
+            ->willReturn(false);
+        $connection1
+            ->expects($this->never())
+            ->method('read');
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380?read_write_timeout=0.01');
+        $connection2
+            ->expects($this->atLeastOnce())
+            ->method('hasDataToRead')
+            ->willReturn(false);
+        $connection2
+            ->expects($this->never())
+            ->method('read');
+
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        $this->expectException(TimeoutException::class);
+
+        $cluster->read();
     }
 
     /**

@@ -18,6 +18,7 @@
 - Fixed invalid connection URIs leaking credentials in the exception message (#1817)
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
+- Fixed `RedisCluster` reading from the first node instead of the one with data, e.g. in sharded Pub/Sub consumers (#1828)
 
 ## v3.8.2 (2026-12-18)
 ### Changed

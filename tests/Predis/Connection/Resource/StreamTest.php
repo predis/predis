@@ -455,6 +455,31 @@ class StreamTest extends TestCase
     /**
      * @return void
      */
+    public function testHasDataToRead(): void
+    {
+        [$local, $remote] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $stream = new Stream($local);
+
+        $this->assertFalse($stream->hasDataToRead());
+
+        fwrite($remote, "+first\r\n+second\r\n");
+        $this->assertTrue($stream->hasDataToRead());
+
+        $this->assertSame("+first\r\n", $stream->read(-1));
+        $this->assertTrue($stream->hasDataToRead());
+
+        $this->assertSame("+second\r\n", $stream->read(-1));
+        $this->assertFalse($stream->hasDataToRead());
+
+        fclose($remote);
+        $this->assertTrue($stream->hasDataToRead());
+
+        $stream->close();
+    }
+
+    /**
+     * @return void
+     */
     public function testWriteEmptyData(): void
     {
         $handle = fopen('php://temp', 'rb+');
