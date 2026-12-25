@@ -480,6 +480,8 @@ use Predis\Response\Status;
  * @property ACL       $acl
  * @property XGROUP    $xgroup
  * @property XINFO     $xinfo
+ *
+ * @no-named-arguments
  */
 interface ClientInterface
 {

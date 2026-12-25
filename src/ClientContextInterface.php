@@ -465,6 +465,8 @@ use Predis\Command\Redis\VADD;
  * @property JSONDEBUG $jsondebug
  * @property ACL       $acl
  * @property XGROUP    $xgroup
+ *
+ * @no-named-arguments
  */
 interface ClientContextInterface
 {
