@@ -3,6 +3,7 @@
 ## Unreleased
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
+- Added 44 commands to `ClusterStrategy` that could not be used with clusters, including `GETDEL`, `GETEX`, `LMOVE`, `RENAME`, `SMISMEMBER`, `ZPOPMIN`, `GEOSEARCH` and `FCALL` (#1822)
 
 ### Fixed
 - Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit or backoff, and retrying `-READONLY` on the node that sent it (#1810)

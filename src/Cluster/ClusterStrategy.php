@@ -51,7 +51,14 @@ abstract class ClusterStrategy implements StrategyInterface
             'PEXPIREAT' => $getKeyFromFirstArgument,
             'TTL' => $getKeyFromFirstArgument,
             'PTTL' => $getKeyFromFirstArgument,
+            'EXPIRETIME' => $getKeyFromFirstArgument,
+            'PEXPIRETIME' => $getKeyFromFirstArgument,
+            'TOUCH' => $getKeyFromAllArguments,
+            'COPY' => [$this, 'getKeyFromFirstTwoKeys'],
+            'RENAME' => [$this, 'getKeyFromFirstTwoKeys'],
+            'RENAMENX' => [$this, 'getKeyFromFirstTwoKeys'],
             'SORT' => [$this, 'getKeyFromSortCommand'],
+            'SORT_RO' => $getKeyFromFirstArgument,
             'DUMP' => $getKeyFromFirstArgument,
             'RESTORE' => $getKeyFromFirstArgument,
             'OBJECT' => [$this, 'getKeyFromObjectCommand'],
@@ -62,6 +69,8 @@ abstract class ClusterStrategy implements StrategyInterface
             'DECR' => $getKeyFromFirstArgument,
             'DECRBY' => $getKeyFromFirstArgument,
             'GET' => $getKeyFromFirstArgument,
+            'GETDEL' => $getKeyFromFirstArgument,
+            'GETEX' => $getKeyFromFirstArgument,
             'GETBIT' => $getKeyFromFirstArgument,
             'MGET' => $getKeyFromAllArguments,
             'SET' => $getKeyFromFirstArgument,
@@ -73,26 +82,37 @@ abstract class ClusterStrategy implements StrategyInterface
             'INCREX' => $getKeyFromFirstArgument,
             'SETBIT' => $getKeyFromFirstArgument,
             'SETEX' => $getKeyFromFirstArgument,
+            'PSETEX' => $getKeyFromFirstArgument,
             'MSET' => [$this, 'getKeyFromInterleavedArguments'],
             'MSETNX' => [$this, 'getKeyFromInterleavedArguments'],
+            'MSETEX' => [$this, 'getKeyFromMsetexCommand'],
             'SETNX' => $getKeyFromFirstArgument,
             'SETRANGE' => $getKeyFromFirstArgument,
             'STRLEN' => $getKeyFromFirstArgument,
+            'LCS' => [$this, 'getKeyFromFirstTwoKeys'],
+            'DELEX' => $getKeyFromFirstArgument,
+            'DIGEST' => $getKeyFromFirstArgument,
             'SUBSTR' => $getKeyFromFirstArgument,
             'BITOP' => [$this, 'getKeyFromBitOp'],
             'BITCOUNT' => $getKeyFromFirstArgument,
             'BITFIELD' => $getKeyFromFirstArgument,
+            'BITFIELD_RO' => $getKeyFromFirstArgument,
+            'BITPOS' => $getKeyFromFirstArgument,
             'BITRANGEINTARRAY' => $getKeyFromFirstArgument,
 
             /* commands operating on lists */
             'LINSERT' => $getKeyFromFirstArgument,
             'LINDEX' => $getKeyFromFirstArgument,
             'LLEN' => $getKeyFromFirstArgument,
+            'LMOVE' => [$this, 'getKeyFromFirstTwoKeys'],
             'LMOVEM' => [$this, 'getKeyFromFirstTwoKeys'],
+            'LMPOP' => [$this, 'getKeyFromNumkeysCommands'],
             'LPOP' => $getKeyFromFirstArgument,
             'RPOP' => $getKeyFromFirstArgument,
             'RPOPLPUSH' => $getKeyFromAllArguments,
+            'BLMOVE' => [$this, 'getKeyFromFirstTwoKeys'],
             'BLMOVEM' => [$this, 'getKeyFromFirstTwoKeys'],
+            'BLMPOP' => [$this, 'getKeyFromNumkeysCommands'],
             'BLPOP' => [$this, 'getKeyFromBlockingListCommands'],
             'BRPOP' => [$this, 'getKeyFromBlockingListCommands'],
             'BRPOPLPUSH' => [$this, 'getKeyFromBlockingListCommands'],
@@ -130,12 +150,17 @@ abstract class ClusterStrategy implements StrategyInterface
             'SCARD' => $getKeyFromFirstArgument,
             'SDIFF' => $getKeyFromAllArguments,
             'SDIFFSTORE' => $getKeyFromAllArguments,
+            'SDIFFCARD' => [$this, 'getKeyFromNumkeysCommands'],
             'SINTER' => $getKeyFromAllArguments,
             'SINTERSTORE' => $getKeyFromAllArguments,
+            'SINTERCARD' => [$this, 'getKeyFromNumkeysCommands'],
             'SUNION' => $getKeyFromAllArguments,
             'SUNIONSTORE' => $getKeyFromAllArguments,
+            'SUNIONCARD' => [$this, 'getKeyFromNumkeysCommands'],
             'SISMEMBER' => $getKeyFromFirstArgument,
+            'SMISMEMBER' => $getKeyFromFirstArgument,
             'SMEMBERS' => $getKeyFromFirstArgument,
+            'SMOVE' => [$this, 'getKeyFromFirstTwoKeys'],
             'SSCAN' => $getKeyFromFirstArgument,
             'SPOP' => $getKeyFromFirstArgument,
             'SRANDMEMBER' => $getKeyFromFirstArgument,
@@ -155,9 +180,21 @@ abstract class ClusterStrategy implements StrategyInterface
             'ZADD' => $getKeyFromFirstArgument,
             'ZCARD' => $getKeyFromFirstArgument,
             'ZCOUNT' => $getKeyFromFirstArgument,
+            'ZDIFF' => [$this, 'getKeyFromNumkeysCommands'],
+            'ZDIFFSTORE' => [$this, 'getKeyFromZsetAggregationCommands'],
             'ZINCRBY' => $getKeyFromFirstArgument,
+            'ZINTER' => [$this, 'getKeyFromNumkeysCommands'],
+            'ZINTERCARD' => [$this, 'getKeyFromNumkeysCommands'],
             'ZINTERSTORE' => [$this, 'getKeyFromZsetAggregationCommands'],
+            'ZMPOP' => [$this, 'getKeyFromNumkeysCommands'],
+            'BZMPOP' => [$this, 'getKeyFromNumkeysCommands'],
+            'ZPOPMAX' => $getKeyFromFirstArgument,
+            'ZPOPMIN' => $getKeyFromFirstArgument,
+            'BZPOPMAX' => [$this, 'getKeyFromBlockingListCommands'],
+            'BZPOPMIN' => [$this, 'getKeyFromBlockingListCommands'],
+            'ZRANDMEMBER' => $getKeyFromFirstArgument,
             'ZRANGE' => $getKeyFromFirstArgument,
+            'ZRANGESTORE' => [$this, 'getKeyFromFirstTwoKeys'],
             'ZRANGEBYSCORE' => $getKeyFromFirstArgument,
             'ZRANK' => $getKeyFromFirstArgument,
             'ZREM' => $getKeyFromFirstArgument,
@@ -171,6 +208,7 @@ abstract class ClusterStrategy implements StrategyInterface
             'ZMOVE' => [$this, 'getKeyFromFirstTwoKeys'],
             'BZMOVE' => [$this, 'getKeyFromFirstTwoKeys'],
             'ZMOVEMEMBER' => [$this, 'getKeyFromFirstTwoKeys'],
+            'ZUNION' => [$this, 'getKeyFromNumkeysCommands'],
             'ZUNIONSTORE' => [$this, 'getKeyFromZsetAggregationCommands'],
             'ZSCAN' => $getKeyFromFirstArgument,
             'ZLEXCOUNT' => $getKeyFromFirstArgument,
@@ -185,12 +223,14 @@ abstract class ClusterStrategy implements StrategyInterface
             'HGETALL' => $getKeyFromFirstArgument,
             'HMGET' => $getKeyFromFirstArgument,
             'HMSET' => $getKeyFromFirstArgument,
+            'HRANDFIELD' => $getKeyFromFirstArgument,
             'HINCRBY' => $getKeyFromFirstArgument,
             'HINCRBYFLOAT' => $getKeyFromFirstArgument,
             'HKEYS' => $getKeyFromFirstArgument,
             'HLEN' => $getKeyFromFirstArgument,
             'HSET' => $getKeyFromFirstArgument,
             'HSETNX' => $getKeyFromFirstArgument,
+            'HSETEX' => $getKeyFromFirstArgument,
             'HVALS' => $getKeyFromFirstArgument,
             'HSCAN' => $getKeyFromFirstArgument,
             'HSTRLEN' => $getKeyFromFirstArgument,
@@ -258,6 +298,8 @@ abstract class ClusterStrategy implements StrategyInterface
             'EVALSHA' => [$this, 'getKeyFromScriptingCommands'],
             'EVAL_RO' => [$this, 'getKeyFromScriptingCommands'],
             'EVALSHA_RO' => [$this, 'getKeyFromScriptingCommands'],
+            'FCALL' => [$this, 'getKeyFromScriptingCommands'],
+            'FCALL_RO' => [$this, 'getKeyFromScriptingCommands'],
 
             /* server */
             'INFO' => [$this, 'getFakeKey'],
@@ -267,6 +309,8 @@ abstract class ClusterStrategy implements StrategyInterface
             'GEOHASH' => $getKeyFromFirstArgument,
             'GEOPOS' => $getKeyFromFirstArgument,
             'GEODIST' => $getKeyFromFirstArgument,
+            'GEOSEARCH' => $getKeyFromFirstArgument,
+            'GEOSEARCHSTORE' => [$this, 'getKeyFromFirstTwoKeys'],
             'GEORADIUS' => [$this, 'getKeyFromGeoradiusCommands'],
             'GEORADIUSBYMEMBER' => [$this, 'getKeyFromGeoradiusCommands'],
 
@@ -464,7 +508,54 @@ abstract class ClusterStrategy implements StrategyInterface
     }
 
     /**
-     * Extracts the key from BLPOP and BRPOP commands.
+     * Extracts the key from commands where the keys follow their count (e.g.
+     * LMPOP). In the blocking variants the count comes after the timeout.
+     *
+     * @param CommandInterface $command Command instance.
+     *
+     * @return string|null
+     */
+    protected function getKeyFromNumkeysCommands(CommandInterface $command)
+    {
+        $arguments = $command->getArguments();
+        $position = in_array($command->getId(), ['BLMPOP', 'BZMPOP'], true) ? 1 : 0;
+        $keys = array_slice($arguments, $position + 1, $arguments[$position]);
+
+        if (!$this->checkSameSlotForKeys($keys)) {
+            return null;
+        }
+
+        return $keys[0];
+    }
+
+    /**
+     * Extracts the key from the MSETEX command, where the number of key-value
+     * pairs is followed by the pairs and then by the options.
+     *
+     * @param CommandInterface $command Command instance.
+     *
+     * @return string|null
+     */
+    protected function getKeyFromMsetexCommand(CommandInterface $command)
+    {
+        $arguments = $command->getArguments();
+        $pairs = array_slice($arguments, 1, $arguments[0] * 2);
+        $keys = [];
+
+        for ($i = 0; $i < count($pairs); $i += 2) {
+            $keys[] = $pairs[$i];
+        }
+
+        if (!$this->checkSameSlotForKeys($keys)) {
+            return null;
+        }
+
+        return $keys[0];
+    }
+
+    /**
+     * Extracts the key from blocking commands where the keys are followed by a
+     * timeout (e.g. BLPOP and BZPOPMIN).
      *
      * @param CommandInterface $command Command instance.
      *
@@ -578,7 +669,7 @@ abstract class ClusterStrategy implements StrategyInterface
     }
 
     /**
-     * Extracts the key from ZINTERSTORE and ZUNIONSTORE commands.
+     * Extracts the key from ZDIFFSTORE, ZINTERSTORE and ZUNIONSTORE commands.
      *
      * @param CommandInterface $command Command instance.
      *
@@ -676,7 +767,7 @@ abstract class ClusterStrategy implements StrategyInterface
     }
 
     /**
-     * Extracts the key from EVAL and EVALSHA commands.
+     * Extracts the key from EVAL, EVALSHA and FCALL commands.
      *
      * @param CommandInterface $command Command instance.
      *
