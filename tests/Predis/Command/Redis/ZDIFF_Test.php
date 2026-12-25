@@ -90,7 +90,6 @@ class ZDIFF_Test extends PredisCommandTestCase
         $redis->zadd('test-zset-1', ...$firstSetDictionary);
         $redis->zadd('test-zset-2', ...$secondSetDictionary);
 
-        // Relay returns scores as floats.
         $this->assertEquals($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], $withScores));
     }
 
@@ -106,7 +105,6 @@ class ZDIFF_Test extends PredisCommandTestCase
         $expectedResponse = ['member1' => '1', 'member2' => '2', 'member3' => '3'];
 
         $redis->zadd('test-zset-1', ...$membersDictionary);
-        // Relay returns scores as floats.
         $this->assertEquals($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], true));
     }
 
