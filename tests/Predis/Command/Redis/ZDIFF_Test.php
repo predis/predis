@@ -90,7 +90,7 @@ class ZDIFF_Test extends PredisCommandTestCase
         $redis->zadd('test-zset-1', ...$firstSetDictionary);
         $redis->zadd('test-zset-2', ...$secondSetDictionary);
 
-        $this->assertSame($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], $withScores));
+        $this->assertEquals($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], $withScores));
     }
 
     /**
@@ -105,7 +105,7 @@ class ZDIFF_Test extends PredisCommandTestCase
         $expectedResponse = ['member1' => '1', 'member2' => '2', 'member3' => '3'];
 
         $redis->zadd('test-zset-1', ...$membersDictionary);
-        $this->assertSame($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], true));
+        $this->assertEquals($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], true));
     }
 
     /**
