@@ -21,7 +21,7 @@
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
-- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259, GHSA-694h-p8j6-pw4j)
 
 ### Fixed
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
@@ -32,8 +32,8 @@
 - Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
 
 ### Security
-- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
-- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809)
+- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808, GHSA-wq5p-q267-q2qv)
+- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809, GHSA-694h-p8j6-pw4j)
 
 ## v3.8.1 (2026-12-13)
 ### Added
@@ -107,7 +107,7 @@
 - Fixed `ConnectionErrorProof` pipeline returning too few responses or throwing `ValueError` (#1739)
 
 ### Security
-- Fixed aborted cluster transactions leaving node connections in `MULTI` (#1735)
+- Fixed aborted cluster transactions leaving node connections in `MULTI` (#1735, GHSA-9gpg-4h23-3w4q)
 
 ## v3.6.1 (2026-09-17)
 ### Fixed
@@ -213,7 +213,7 @@
 
 ### Changed
 - Improved compatiblity with Relay (#1597)
-- Refactor pipeline data writing depends on connection type (#1586)
+- Refactor pipeline data writing depends on connection type (#1586, GHSA-w6f5-v2h6-g786, CVE-2026-84372)
 
 ## v3.2.0 (2025-08-05)
 ### Added
