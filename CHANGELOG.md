@@ -5,6 +5,7 @@
 - Added support for OpenTelemetry metrics export (#1785)
 
 ### Fixed
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit or backoff, and retrying `-READONLY` on the node that sent it (#1810)
 - Fixed `user` and `pass` query parameters of `redis://` and `rediss://` URIs overriding the credentials in the URI, being decoded twice and failing on array values (#1817)
 - Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
 - Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)

@@ -1995,6 +1995,201 @@ class RedisClusterTest extends PredisTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testMovedResponsesBetweenTwoNodesAreRetriedUpToRetryLimit(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $slot = (new Cluster\RedisStrategy())->getSlot($command);
+        $calls = ['6379' => 0, '6380' => 0];
+
+        $pingPong = function (string $port, string $target) use (&$calls, $slot) {
+            return function () use (&$calls, $port, $target, $slot) {
+                if (++$calls[$port] > 50) {
+                    throw new RuntimeException('Redirections are not limited.');
+                }
+
+                return new Response\Error("MOVED $slot 127.0.0.1:$target");
+            };
+        };
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturnCallback($pingPong('6379', '6380'));
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturnCallback($pingPong('6380', '6379'));
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->setRetryLimit(3);
+        $cluster->setRetryInterval(0);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        foreach ([1, 2] as $attempt) {
+            $calls = ['6379' => 0, '6380' => 0];
+
+            try {
+                $cluster->executeCommand($command);
+                $this->fail('Expected a ServerException.');
+            } catch (Response\ServerException $exception) {
+                $this->assertStringStartsWith("MOVED $slot 127.0.0.1:", $exception->getMessage());
+            }
+
+            $this->assertSame(4, array_sum($calls));
+            $this->assertSame(2, $calls['6379']);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadonlyResponseIsReturnedWhenClusterSlotsAreDisabled(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $error = new Response\Error("READONLY You can't write against a read only replica.");
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn($error);
+        $connection1
+            ->expects($this->never())
+            ->method('disconnect');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+
+        $this->assertSame($error, $cluster->executeCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadonlyResponsesAreRetriedUpToRetryLimit(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $commandCalls = 0;
+        $slotsCalls = 0;
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
+        $connection1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->willReturnCallback(function (Command\CommandInterface $executed) use (&$commandCalls, &$slotsCalls) {
+                if ($executed->getId() === 'CLUSTER') {
+                    ++$slotsCalls;
+
+                    return [[0, 16383, ['127.0.0.1', 6379]]];
+                }
+
+                if (++$commandCalls > 50) {
+                    throw new RuntimeException('Redirections are not limited.');
+                }
+
+                return new Response\Error("READONLY You can't write against a read only replica.");
+            });
+        $connection1
+            ->expects($this->exactly(5))
+            ->method('disconnect');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->setRetryInterval(0);
+        $cluster->add($connection1);
+
+        // Giving up does not disconnect or refresh the slots map once more.
+        try {
+            $cluster->executeCommand($command);
+            $this->fail('Expected a ServerException.');
+        } catch (Response\ServerException $exception) {
+            $this->assertStringStartsWith('READONLY', $exception->getMessage());
+        }
+
+        $this->assertSame(6, $commandCalls);
+        $this->assertSame(5, $slotsCalls);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadonlyResponseRetriesCommandOnNewPrimaryFromRefreshedSlotsMap(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
+        $connection1
+            ->expects($this->once())
+            ->method('disconnect');
+        $connection1
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand($command)],
+                [$this->isRedisCommand('CLUSTER', ['SLOTS'])]
+            )
+            ->willReturnOnConsecutiveCalls(
+                new Response\Error("READONLY You can't write against a read only replica."),
+                [[0, 16383, ['127.0.0.1', 6380]]]
+            );
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand($command))
+            ->willReturn('foobar');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6380',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
+            ])
+            ->willReturn($connection2);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+
+        $cluster->add($connection1);
+
+        // Populate the slot to connection cache with the stale node.
+        $this->assertSame($connection1, $cluster->getConnectionByCommand($command));
+
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+        $this->assertSame($connection2, $cluster->getConnectionByCommand($command));
+    }
+
+    /**
      * @return Iterator<string, array{movedErrorMessage: string}>
      */
     public function onMovedResponsesDataProvider(): Iterator
