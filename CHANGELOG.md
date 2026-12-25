@@ -3,22 +3,21 @@
 ## Unreleased
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
-- Added 44 commands to `ClusterStrategy` that could not be used with clusters, including `GETDEL`, `GETEX`, `LMOVE`, `RENAME`, `SMISMEMBER`, `ZPOPMIN`, `GEOSEARCH` and `FCALL` (#1822)
-- Added 89 module commands to `ClusterStrategy`, covering JSON, Bloom and Cuckoo filters, Count-Min, t-digest and Top-K sketches, time series and search suggestions (#1235)
+- Added 44 commands and 89 module commands to `ClusterStrategy` (#1235, #1822)
 
 ### Changed
-- Handle warnings from opening connections and TLS handshakes with a local error handler instead of `@`, so they no longer reach the application's error handler, and include the OpenSSL error in the exception of a failed TLS handshake (#1770)
+- Handle warnings from opening connections and TLS handshakes with a local error handler (#1770)
+- Added `@no-named-arguments` annotation to `ClientInterface` and `ClientContextInterface` (#1825)
 
 ### Fixed
-- Fixed missing `ClientInterface` and `ClientContextInterface` annotations for `RESTORE`, `MIGRATE`, `SUBSTR`, `PSUBSCRIBE`, `PUNSUBSCRIBE` and the `CLUSTER` container, and `ClientContextInterface` annotations of `hgetex()`, `zrem()` and `vdim()` that did not accept all their arguments (#1824)
+- Fixed various `ClientInterface` and `ClientContextInterface` annotations (#1824)
 - Fixed `CLIENT LIST` values containing `=` being cut off at the first `=` (#1770)
-- Fixed a fractional `read_write_timeout` raising an implicit float to int conversion deprecation on PHP 8.1+ (#1770)
-- Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit or backoff, and retrying `-READONLY` on the node that sent it (#1810)
-- Fixed `user` and `pass` query parameters of `redis://` and `rediss://` URIs overriding the credentials in the URI, being decoded twice and failing on array values (#1817)
-- Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
-- Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
-- Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
-- Restored the `@no-named-arguments` annotation on `ClientInterface` and added it to `ClientContextInterface` (#1825)
+- Fixed a fractional `read_write_timeout` raising a deprecation on PHP 8.1+ (#1770)
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` endlessly, and retrying `-READONLY` on the same node (#1810)
+- Fixed `user` and `pass` URI query parameters overriding the URI's credentials (#1817)
+- Fixed invalid connection URIs leaking credentials in the exception message (#1817)
+- Fixed retried atomic pipelines running commands outside the transaction (#1811)
+- Fixed retried cluster and replication pipelines reading stale responses (#1811)
 
 ## v3.8.2 (2026-12-18)
 ### Changed
