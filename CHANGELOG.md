@@ -4,6 +4,7 @@
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
 - Added 44 commands to `ClusterStrategy` that could not be used with clusters, including `GETDEL`, `GETEX`, `LMOVE`, `RENAME`, `SMISMEMBER`, `ZPOPMIN`, `GEOSEARCH` and `FCALL` (#1822)
+- Added 89 module commands to `ClusterStrategy`, covering JSON, Bloom and Cuckoo filters, Count-Min, t-digest and Top-K sketches, time series and search suggestions (#1235)
 
 ### Changed
 - Handle warnings from opening connections and TLS handshakes with a local error handler instead of `@`, so they no longer reach the application's error handler, and include the OpenSSL error in the exception of a failed TLS handshake (#1770)
