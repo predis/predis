@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -128,6 +128,18 @@ class SORT_Test extends PredisCommandTestCase
     public function testBasicSort(): void
     {
         $redis = $this->getClient();
+        $redis->lpush('list:unordered', $unordered = [2, 100, 3, 1, 30, 10]);
+
+        $this->assertEquals([1, 2, 3, 10, 30, 100], $redis->sort('list:unordered'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testBasicSortResp3(): void
+    {
+        $redis = $this->getResp3Client();
         $redis->lpush('list:unordered', $unordered = [2, 100, 3, 1, 30, 10]);
 
         $this->assertEquals([1, 2, 3, 10, 30, 100], $redis->sort('list:unordered'));

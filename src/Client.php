@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -22,24 +22,29 @@ use Predis\Command\RawCommand;
 use Predis\Command\ScriptCommand;
 use Predis\Configuration\Options;
 use Predis\Configuration\OptionsInterface;
+use Predis\Connection\AggregateConnectionInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\Parameters;
 use Predis\Connection\ParametersInterface;
 use Predis\Connection\RelayConnection;
+use Predis\Consumer\PubSub\Consumer as PubSubConsumer;
+use Predis\Consumer\PubSub\RelayConsumer as RelayPubSubConsumer;
+use Predis\Consumer\Push\Consumer as PushConsumer;
 use Predis\Monitor\Consumer as MonitorConsumer;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 use Predis\Pipeline\Atomic;
 use Predis\Pipeline\FireAndForget;
 use Predis\Pipeline\Pipeline;
 use Predis\Pipeline\RelayAtomic;
 use Predis\Pipeline\RelayPipeline;
-use Predis\PubSub\Consumer as PubSubConsumer;
-use Predis\PubSub\RelayConsumer as RelayPubSubConsumer;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
 use Predis\Response\ServerException;
 use Predis\Transaction\MultiExec as MultiExecTransaction;
 use ReturnTypeWillChange;
 use RuntimeException;
+use Throwable;
 use Traversable;
 
 /**
@@ -53,7 +58,7 @@ use Traversable;
  */
 class Client implements ClientInterface, IteratorAggregate
 {
-    public const VERSION = '3.0.0-dev';
+    public const VERSION = '3.9.0-dev';
 
     /** @var OptionsInterface */
     private $options;
@@ -65,6 +70,13 @@ class Client implements ClientInterface, IteratorAggregate
     private $commands;
 
     /**
+     * Custom attributes added to the metrics recorded for this client, from its "otel_config" option.
+     *
+     * @var array<string, mixed>
+     */
+    private $metricAttributes;
+
+    /**
      * @param mixed $parameters Connection parameters for one or more servers.
      * @param mixed $options    Options to configure some behaviours of the client.
      */
@@ -73,6 +85,7 @@ class Client implements ClientInterface, IteratorAggregate
         $this->options = static::createOptions($options ?? new Options());
         $this->connection = static::createConnection($this->options, $parameters ?? new Parameters());
         $this->commands = $this->options->commands;
+        $this->metricAttributes = OTelConfig::clientAttributes($this->options);
     }
 
     /**
@@ -89,9 +102,8 @@ class Client implements ClientInterface, IteratorAggregate
             return new Options($options);
         } elseif ($options instanceof OptionsInterface) {
             return $options;
-        } else {
-            throw new InvalidArgumentException('Invalid type for client options');
         }
+        throw new InvalidArgumentException('Invalid type for client options');
     }
 
     /**
@@ -137,11 +149,10 @@ class Client implements ClientInterface, IteratorAggregate
                 return $initializer($parameters, true);
             } elseif ($options->defined('aggregate') && $initializer = $options->aggregate) {
                 return $initializer($parameters, false);
-            } else {
-                throw new InvalidArgumentException(
-                    'Array of connection parameters requires `cluster`, `replication` or `aggregate` client option'
-                );
             }
+            throw new InvalidArgumentException(
+                'Array of connection parameters requires `cluster`, `replication` or `aggregate` client option'
+            );
         }
 
         if (is_callable($parameters)) {
@@ -228,7 +239,21 @@ class Client implements ClientInterface, IteratorAggregate
      */
     public function connect()
     {
-        $this->connection->connect();
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            $this->connection->connect();
+
+            return;
+        }
+
+        $outer = $collector->setClientAttributes($this->metricAttributes);
+
+        try {
+            $this->connection->connect();
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
     }
 
     /**
@@ -271,8 +296,8 @@ class Client implements ClientInterface, IteratorAggregate
     /**
      * Applies the configured serializer and compression to given value.
      *
-     * @param  mixed  $value
-     * @return string
+     * @param  mixed $value
+     * @return mixed
      */
     public function pack($value)
     {
@@ -284,8 +309,8 @@ class Client implements ClientInterface, IteratorAggregate
     /**
      * Deserializes and decompresses to given value.
      *
-     * @param  mixed  $value
-     * @return string
+     * @param  mixed $value
+     * @return mixed
      */
     public function unpack($value)
     {
@@ -312,9 +337,31 @@ class Client implements ClientInterface, IteratorAggregate
         $error = false;
         $commandID = array_shift($arguments);
 
-        $response = $this->connection->executeCommand(
-            new RawCommand($commandID, $arguments)
-        );
+        $command = new RawCommand($commandID, $arguments);
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            $response = $this->connection->executeCommand($command);
+        } else {
+            $outer = $collector->setClientAttributes($this->metricAttributes);
+
+            try {
+                if (!$collector->tracksOperation($command->getId())) {
+                    $response = $this->connection->executeCommand($command);
+                } else {
+                    $response = $collector->measureOperation(
+                        $command->getId(),
+                        $this->connection,
+                        function () use ($command) {
+                            return $this->connection->executeCommand($command);
+                        },
+                        $command
+                    );
+                }
+            } finally {
+                $collector->setClientAttributes($outer);
+            }
+        }
 
         if ($response instanceof ResponseInterface) {
             if ($response instanceof ErrorResponseInterface) {
@@ -335,6 +382,40 @@ class Client implements ClientInterface, IteratorAggregate
         return $this->executeCommand(
             $this->createCommand($commandID, $arguments)
         );
+    }
+
+    /**
+     * Reads entries from one or multiple streams.
+     *
+     * @deprecated Use xread_v4() instead. Public API will be changed in the next major version.
+     *
+     * @param  int|null   $count   Maximum number of entries per stream
+     * @param  int|null   $block   Milliseconds to block waiting for new entries
+     * @param  array|null $streams Stream keys to read from
+     * @param  string     ...$id   Last-seen ID per stream
+     * @return array|null
+     */
+    public function xread($count = null, $block = null, ?array $streams = null, ...$id)
+    {
+        return $this->__call('xread', func_get_args());
+    }
+
+    /**
+     * Reads entries from one or multiple streams as part of a consumer group.
+     *
+     * @deprecated Use xreadgroup_claim() instead. Public API will be changed in the next major version.
+     *
+     * @param  string   $group      Consumer-group name
+     * @param  string   $consumer   Consumer name
+     * @param  int|null $count      Maximum number of entries per stream
+     * @param  int|null $blockMs    Milliseconds to block waiting for new entries
+     * @param  bool     $noAck      Do not add entries to the pending entries list
+     * @param  string   ...$keyOrId Stream keys followed by one ID per stream
+     * @return array
+     */
+    public function xreadgroup($group, $consumer, $count = null, $blockMs = null, $noAck = false, ...$keyOrId)
+    {
+        return $this->__call('xreadgroup', func_get_args());
     }
 
     /**
@@ -375,10 +456,64 @@ class Client implements ClientInterface, IteratorAggregate
 
     /**
      * {@inheritdoc}
+     * @throws Throwable
      */
     public function executeCommand(CommandInterface $command)
     {
-        $response = $this->connection->executeCommand($command);
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            return $this->sendCommand($command);
+        }
+
+        // What is recorded while the client works carries its custom attributes.
+        $outer = $collector->setClientAttributes($this->metricAttributes);
+
+        try {
+            if (!$collector->tracksOperation($command->getId())) {
+                $response = $this->sendCommand($command);
+            } else {
+                $response = $collector->measureOperation(
+                    $command->getId(),
+                    $this->connection,
+                    function () use ($command) {
+                        return $this->sendCommand($command);
+                    },
+                    $command
+                );
+            }
+
+            $collector->recordCommandResponse($command, $response);
+
+            return $response;
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
+    }
+
+    /**
+     * Sends the command to the server, retrying on failure, and returns its parsed response.
+     *
+     * @param  CommandInterface $command
+     * @return mixed
+     * @throws Throwable
+     */
+    protected function sendCommand(CommandInterface $command)
+    {
+        $parameters = $this->connection->getParameters();
+
+        if ($this->connection instanceof AggregateConnectionInterface || $this->connection instanceof RelayConnection) {
+            $response = $this->connection->executeCommand($command);
+        } else {
+            $response = $parameters->retry->callWithRetry(
+                function () use ($command) {
+                    return $this->connection->executeCommand($command);
+                },
+                function () {
+                    $this->connection->disconnect();
+                }
+            );
+        }
 
         if ($response instanceof ResponseInterface) {
             if ($response instanceof ErrorResponseInterface) {
@@ -388,7 +523,11 @@ class Client implements ClientInterface, IteratorAggregate
             return $response;
         }
 
-        return $command->parseResponse($response);
+        if ($parameters->protocol === 2) {
+            return $command->parseResponse($response);
+        }
+
+        return $command->parseResp3Response($response);
     }
 
     /**
@@ -472,7 +611,7 @@ class Client implements ClientInterface, IteratorAggregate
      *
      * @return Pipeline|array
      */
-    protected function createPipeline(array $options = null, $callable = null)
+    protected function createPipeline(?array $options = null, $callable = null)
     {
         if (isset($options['atomic']) && $options['atomic']) {
             $class = Atomic::class;
@@ -520,12 +659,12 @@ class Client implements ClientInterface, IteratorAggregate
     /**
      * Actual transaction context initializer method.
      *
-     * @param array $options  Options for the context.
-     * @param mixed $callable Optional callable used to execute the context.
+     * @param array|null $options  Options for the context.
+     * @param mixed      $callable Optional callable used to execute the context.
      *
      * @return MultiExecTransaction|array
      */
-    protected function createTransaction(array $options = null, $callable = null)
+    protected function createTransaction(?array $options = null, $callable = null)
     {
         $transaction = new MultiExecTransaction($this, $options);
 
@@ -550,14 +689,25 @@ class Client implements ClientInterface, IteratorAggregate
     }
 
     /**
+     * Creates new push notifications consumer.
+     *
+     * @param  callable|null $preLoopCallback Callback that should be called on client before enter a loop.
+     * @return PushConsumer
+     */
+    public function push(?callable $preLoopCallback = null): PushConsumer
+    {
+        return new PushConsumer($this, $preLoopCallback);
+    }
+
+    /**
      * Actual publish/subscribe context initializer method.
      *
-     * @param array $options  Options for the context.
-     * @param mixed $callable Optional callable used to execute the context.
+     * @param array|null $options  Options for the context.
+     * @param mixed      $callable Optional callable used to execute the context.
      *
      * @return PubSubConsumer|null
      */
-    protected function createPubSub(array $options = null, $callable = null)
+    protected function createPubSub(?array $options = null, $callable = null)
     {
         if ($this->connection instanceof RelayConnection) {
             $pubsub = new RelayPubSubConsumer($this, $options);

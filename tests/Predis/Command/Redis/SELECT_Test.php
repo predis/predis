@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -71,6 +71,7 @@ class SELECT_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      */
     public function testThrowsExceptionOnUnexpectedDatabaseRange(): void
     {
@@ -83,8 +84,41 @@ class SELECT_Test extends PredisCommandTestCase
     }
 
     /**
+     * Relay warns before sending SELECT for indexes beyond `relay.databases`,
+     * which PHPUnit would turn into an exception before the server replies.
+     *
      * @group connected
-     * @group relay-incompatible
+     */
+    public function testThrowsExceptionOnUnexpectedDatabaseRangeDespiteRelayWarning(): void
+    {
+        if (!getenv('USE_RELAY')) {
+            $this->markTestSkipped('Relay only warns when it is the active connection.');
+        }
+
+        $this->expectException('Predis\Response\ServerException');
+        $this->expectExceptionMessageMatches('/ERR.*DB index/');
+
+        $redis = $this->getClient();
+
+        $previous = set_error_handler(
+            static function ($level, $message, $file = '', $line = 0) use (&$previous) {
+                if (strpos($message, 'in-memory databases') !== false) {
+                    return true;
+                }
+
+                return $previous ? $previous($level, $message, $file, $line) : false;
+            }
+        );
+
+        try {
+            $redis->select(100000000);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
+     * @group connected
      */
     public function testThrowsExceptionOnUnexpectedDatabaseName(): void
     {

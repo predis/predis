@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -13,6 +13,8 @@
 namespace Predis\Replication;
 
 use PHPUnit\Framework\MockObject\MockObject;
+use Predis\Command\Argument\Geospatial\ByRadius;
+use Predis\Command\Argument\Geospatial\FromLonLat;
 use Predis\Command\CommandInterface;
 use PredisTestCase;
 
@@ -218,6 +220,21 @@ class ReplicationStrategyTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testGeosearchCommand(): void
+    {
+        $commands = $this->getCommandFactory();
+        $strategy = new ReplicationStrategy();
+        $geoSearchArgs = ['key', new FromLonLat(1.1, 2.2), new ByRadius(1, 'km')];
+        $command = $commands->create('GEOSEARCH', $geoSearchArgs);
+        $this->assertTrue(
+            $strategy->isReadOperation($command),
+            'GEOSEARCH is expected to be a read operation.'
+        );
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testUsingDisallowedCommandThrowsException(): void
     {
         $this->expectException('Predis\NotSupportedException');
@@ -294,7 +311,7 @@ class ReplicationStrategyTest extends PredisTestCase
         $commands = $this->getCommandFactory();
         $strategy = new ReplicationStrategy();
 
-        $strategy->setCommandReadOnly('SET', function (CommandInterface $command) {
+        $strategy->setCommandReadOnly('SET', static function (CommandInterface $command) {
             return $command->getArgument(1) === true;
         });
 
@@ -345,7 +362,7 @@ class ReplicationStrategyTest extends PredisTestCase
             ->method('getScript')
             ->willReturn($script = 'return true');
 
-        $strategy->setScriptReadOnly($script, function (CommandInterface $command) {
+        $strategy->setScriptReadOnly($script, static function (CommandInterface $command) {
             return $command->getArgument(2) === true;
         });
 
@@ -390,7 +407,7 @@ class ReplicationStrategyTest extends PredisTestCase
      *
      * @return array
      */
-    protected function getExpectedCommands(string $type = null): array
+    protected function getExpectedCommands(?string $type = null): array
     {
         $commands = [
             /* commands operating on the connection */
@@ -540,7 +557,7 @@ class ReplicationStrategyTest extends PredisTestCase
         ];
 
         if (isset($type)) {
-            $commands = array_filter($commands, function (string $expectedType) use ($type) {
+            $commands = array_filter($commands, static function (string $expectedType) use ($type) {
                 return $expectedType === $type;
             });
         }

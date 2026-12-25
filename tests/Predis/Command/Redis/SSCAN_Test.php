@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -115,6 +115,21 @@ class SSCAN_Test extends PredisCommandTestCase
     public function testScanWithoutMatch(): void
     {
         $redis = $this->getClient();
+        $redis->sadd('key', $members = ['member:one', 'member:two', 'member:three', 'member:four']);
+
+        $response = $redis->sscan('key', 0);
+
+        $this->assertSame('0', $response[0]);
+        $this->assertSameValues($members, $response[1]);
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testScanWithoutMatchResp3(): void
+    {
+        $redis = $this->getResp3Client();
         $redis->sadd('key', $members = ['member:one', 'member:two', 'member:three', 'member:four']);
 
         $response = $redis->sscan('key', 0);

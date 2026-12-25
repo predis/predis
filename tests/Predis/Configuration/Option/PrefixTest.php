@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -45,6 +45,22 @@ class PrefixTest extends PredisTestCase
         $this->assertInstanceOf('Predis\Command\Processor\ProcessorInterface', $prefix);
         $this->assertInstanceOf('Predis\Command\Processor\KeyPrefixProcessor', $prefix);
         $this->assertSame($value, $prefix->getPrefix());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDoesNotCallStringNamingFunction(): void
+    {
+        $option = new Prefix();
+
+        /** @var OptionsInterface */
+        $options = $this->getMockBuilder('Predis\Configuration\OptionsInterface')->getMock();
+
+        $prefix = $option->filter($options, 'time');
+
+        $this->assertInstanceOf('Predis\Command\Processor\KeyPrefixProcessor', $prefix);
+        $this->assertSame('time', $prefix->getPrefix());
     }
 
     /**

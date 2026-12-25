@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -82,6 +82,19 @@ class PSETEX_Test extends PredisCommandTestCase
     public function testCreatesNewKeyAndSetsTTL(): void
     {
         $redis = $this->getClient();
+
+        $this->assertEquals('OK', $redis->psetex('foo', 10000, 'bar'));
+        $this->assertSame(1, $redis->exists('foo'));
+        $this->assertSame(10, $redis->ttl('foo'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testCreatesNewKeyAndSetsTTLResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $this->assertEquals('OK', $redis->psetex('foo', 10000, 'bar'));
         $this->assertSame(1, $redis->exists('foo'));

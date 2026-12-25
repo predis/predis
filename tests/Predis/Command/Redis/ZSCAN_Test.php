@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -118,6 +118,25 @@ class ZSCAN_Test extends PredisCommandTestCase
         $expectedScores = [1.0, 2.0, 3.0, 4.0];
 
         $redis = $this->getClient();
+        $redis->zadd('key', array_combine($expectedMembers, $expectedScores));
+
+        $response = $redis->zscan('key', 0);
+
+        $this->assertSame('0', $response[0]);
+        $this->assertSame($expectedMembers, array_keys($response[1]));
+        $this->assertSame($expectedScores, array_values($response[1]));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testScanWithoutMatchResp3(): void
+    {
+        $expectedMembers = ['member:one', 'member:two', 'member:three', 'member:four'];
+        $expectedScores = [1.0, 2.0, 3.0, 4.0];
+
+        $redis = $this->getResp3Client();
         $redis->zadd('key', array_combine($expectedMembers, $expectedScores));
 
         $response = $redis->zscan('key', 0);

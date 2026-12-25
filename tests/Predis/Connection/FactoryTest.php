@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,8 @@
 
 namespace Predis\Connection;
 
+use Predis\Client;
+use Predis\Command\RawCommand;
 use PredisTestCase;
 use ReflectionObject;
 use stdClass;
@@ -302,10 +304,12 @@ class FactoryTest extends PredisTestCase
             ->method('getParameters')
             ->willReturn($parameters);
         $connection
-            ->expects($this->exactly(2))
+            ->expects($this->exactly(4))
             ->method('addConnectCommand')
             ->withConsecutive(
-                [$this->isRedisCommand('AUTH', ['foobar'])],
+                [$this->isRedisCommand('HELLO', [2, 'AUTH', 'default', 'foobar', 'SETNAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION])],
                 [$this->isRedisCommand('SELECT', ['0'])]
             );
 
@@ -331,9 +335,13 @@ class FactoryTest extends PredisTestCase
         $connection->expects($this->once())
             ->method('getParameters')
             ->will($this->returnValue($parameters));
-        $connection->expects($this->once())
+        $connection->expects($this->exactly(3))
             ->method('addConnectCommand')
-            ->with($this->isRedisCommand('AUTH', ['foobar']));
+            ->withConsecutive(
+                [$this->isRedisCommand('HELLO', [2, 'AUTH', 'default', 'foobar', 'SETNAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION])]
+            );
 
         $factory = new Factory();
 
@@ -358,9 +366,13 @@ class FactoryTest extends PredisTestCase
         $connection->expects($this->once())
             ->method('getParameters')
             ->will($this->returnValue($parameters));
-        $connection->expects($this->once())
+        $connection->expects($this->exactly(3))
             ->method('addConnectCommand')
-            ->with($this->isRedisCommand('AUTH', ['myusername', 'foobar']));
+            ->withConsecutive(
+                [$this->isRedisCommand('HELLO', [2, 'AUTH', 'myusername', 'foobar', 'SETNAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION])]
+            );
 
         $factory = new Factory();
 
@@ -384,8 +396,13 @@ class FactoryTest extends PredisTestCase
         $connection->expects($this->once())
             ->method('getParameters')
             ->will($this->returnValue($parameters));
-        $connection->expects($this->never())
-            ->method('addConnectCommand');
+        $connection->expects($this->exactly(3))
+            ->method('addConnectCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('HELLO', [2, 'SETNAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION])]
+            );
 
         $factory = new Factory();
 
@@ -410,8 +427,13 @@ class FactoryTest extends PredisTestCase
         $connection->expects($this->once())
             ->method('getParameters')
             ->will($this->returnValue($parameters));
-        $connection->expects($this->never())
-            ->method('addConnectCommand');
+        $connection->expects($this->exactly(3))
+            ->method('addConnectCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('HELLO', [2, 'SETNAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis'])],
+                [$this->isRedisCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION])]
+            );
 
         $factory = new Factory();
 
@@ -460,7 +482,7 @@ class FactoryTest extends PredisTestCase
         $parameters = new Parameters(['scheme' => 'foobar']);
         $factory = new Factory();
 
-        $initializer = function ($parameters) use ($connectionClass) {
+        $initializer = static function ($parameters) use ($connectionClass) {
             return new $connectionClass($parameters);
         };
 
@@ -538,6 +560,142 @@ class FactoryTest extends PredisTestCase
         $factory->create('test://127.0.0.1');
     }
 
+    /**
+     * @group disconnected
+     * @return void
+     */
+    public function testSetClientNameAndVersionOnConnection(): void
+    {
+        $parameters = [];
+
+        $factory = new Factory();
+        $connection = $factory->create($parameters);
+        $initCommands = $connection->getInitCommands();
+
+        $this->assertInstanceOf(RawCommand::class, $initCommands[0]);
+        $this->assertSame('HELLO', $initCommands[0]->getId());
+        $this->assertSame([2, 'SETNAME', 'predis'], $initCommands[0]->getArguments());
+
+        $this->assertInstanceOf(RawCommand::class, $initCommands[1]);
+        $this->assertSame('CLIENT', $initCommands[1]->getId());
+        $this->assertSame(['SETINFO', 'LIB-NAME', 'predis'], $initCommands[1]->getArguments());
+
+        $this->assertInstanceOf(RawCommand::class, $initCommands[2]);
+        $this->assertSame('CLIENT', $initCommands[2]->getId());
+        $this->assertSame(['SETINFO', 'LIB-VER', Client::VERSION], $initCommands[2]->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     * @return void
+     */
+    public function testDoesNotSetClientNameAndVersionOnConnectionWithClientInfoDisabled(): void
+    {
+        $parameters = ['client_info' => false];
+
+        $factory = new Factory();
+        $connection = $factory->create($parameters);
+        $initCommands = $connection->getInitCommands();
+
+        $this->assertCount(1, $initCommands);
+        $this->assertInstanceOf(RawCommand::class, $initCommands[0]);
+        $this->assertSame('HELLO', $initCommands[0]->getId());
+        $this->assertSame([2, 'SETNAME', 'predis'], $initCommands[0]->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testSettingUpstreamDriver(): void
+    {
+        $factory = new Factory();
+
+        $this->assertNull($factory->getUpstreamDriver());
+
+        $factory->setUpstreamDriver('laravel_v11.0.0');
+
+        $this->assertSame('laravel_v11.0.0', $factory->getUpstreamDriver());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testBuildLibraryNameWithoutUpstreamDriver(): void
+    {
+        $factory = new Factory();
+
+        $reflection = new ReflectionObject($factory);
+        $buildLibraryName = $reflection->getMethod('buildLibraryName');
+        $buildLibraryName->setAccessible(true);
+
+        $this->assertSame('predis', $buildLibraryName->invoke($factory));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testBuildLibraryNameWithUpstreamDriver(): void
+    {
+        $factory = new Factory();
+        $factory->setUpstreamDriver('laravel_v11.0.0');
+
+        $reflection = new ReflectionObject($factory);
+        $buildLibraryName = $reflection->getMethod('buildLibraryName');
+        $buildLibraryName->setAccessible(true);
+
+        $this->assertSame('predis(laravel_v11.0.0)', $buildLibraryName->invoke($factory));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testBuildLibraryNameWithMultipleUpstreamDrivers(): void
+    {
+        $factory = new Factory();
+        $factory->setUpstreamDriver('laravel_v11.0.0;my-app_v1.0.0');
+
+        $reflection = new ReflectionObject($factory);
+        $buildLibraryName = $reflection->getMethod('buildLibraryName');
+        $buildLibraryName->setAccessible(true);
+
+        $this->assertSame('predis(laravel_v11.0.0;my-app_v1.0.0)', $buildLibraryName->invoke($factory));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testConnectionUsesUpstreamDriverInClientSetInfo(): void
+    {
+        $factory = new Factory();
+        $factory->setUpstreamDriver('laravel_v11.0.0');
+
+        $connection = $factory->create([]);
+        $initCommands = $connection->getInitCommands();
+
+        $this->assertInstanceOf(RawCommand::class, $initCommands[1]);
+        $this->assertSame('CLIENT', $initCommands[1]->getId());
+        $this->assertSame(['SETINFO', 'LIB-NAME', 'predis(laravel_v11.0.0)'], $initCommands[1]->getArguments());
+    }
+
+    /**
+     * @dataProvider onConnectionProvider
+     * @group disconnected
+     * @param  array $parameters
+     * @param  array $expectedCommands
+     * @return void
+     */
+    public function testCreatesConnectionWithParameters(array $parameters, array $expectedCommands): void
+    {
+        $factory = new Factory();
+        $connection = $factory->create($parameters);
+        $initCommands = $connection->getInitCommands();
+
+        for ($i = 0, $iMax = count($initCommands); $i < $iMax; $i++) {
+            $this->assertSame($expectedCommands[$i]->getId(), $initCommands[$i]->getId());
+            $this->assertSameValues($expectedCommands[$i]->getArguments(), $initCommands[$i]->getArguments());
+        }
+    }
+
     // ******************************************************************** //
     // ---- HELPER METHODS ------------------------------------------------ //
     // ******************************************************************** //
@@ -575,6 +733,48 @@ class FactoryTest extends PredisTestCase
             // SELECT
             ['database', ''],
             ['database', null],
+        ];
+    }
+
+    public function onConnectionProvider(): array
+    {
+        return [
+            'resp_2_no_auth' => [
+                [],
+                [
+                    new RawCommand('HELLO', [2, 'SETNAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION]),
+                    new RawCommand('SELECT', [0]),
+                ],
+            ],
+            'resp_2_auth' => [
+                ['username' => 'foo', 'password' => 'bar'],
+                [
+                    new RawCommand('HELLO', [2, 'AUTH', 'foo', 'bar', 'SETNAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION]),
+                    new RawCommand('SELECT', [0]),
+                ],
+            ],
+            'resp_3_no_auth' => [
+                ['protocol' => 3],
+                [
+                    new RawCommand('HELLO', [3, 'SETNAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION]),
+                    new RawCommand('SELECT', [0]),
+                ],
+            ],
+            'resp_3_auth' => [
+                ['protocol' => 3, 'username' => 'foo', 'password' => 'bar'],
+                [
+                    new RawCommand('HELLO', [3, 'AUTH', 'foo', 'bar', 'SETNAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-NAME', 'predis']),
+                    new RawCommand('CLIENT', ['SETINFO', 'LIB-VER', Client::VERSION]),
+                    new RawCommand('SELECT', [0]),
+                ],
+            ],
         ];
     }
 }

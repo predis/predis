@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 
 class HRANDFIELD_Test extends PredisCommandTestCase
@@ -56,6 +57,22 @@ class HRANDFIELD_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider hashesProvider
      * @param  array  $hash
@@ -79,6 +96,21 @@ class HRANDFIELD_Test extends PredisCommandTestCase
         $actualResponse = $redis->hrandfield($key, $count, $withValues);
 
         $this->assertOneOf($expectedResponse, $actualResponse);
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 6.2.0
+     */
+    public function testReturnsRandomFieldsFromHashResp3(): void
+    {
+        $redis = $this->getClient();
+
+        $redis->hset('key', 'key1', 'value1', 'key2', 'value2', 'key3', 'value3');
+        $actualResponse = $redis->hrandfield('key');
+
+        $this->assertOneOf(['key1', 'key2', 'key3'], $actualResponse);
     }
 
     /**
@@ -151,6 +183,24 @@ class HRANDFIELD_Test extends PredisCommandTestCase
                 -2,
                 false,
                 ['key1', 'key2', 'key3'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with key only' => [
+                ['key'],
+                ['prefix:key'],
+            ],
+            'with count' => [
+                ['key', 2],
+                ['prefix:key', 2],
+            ],
+            'with count and WITHVALUES' => [
+                ['key', 2, true],
+                ['prefix:key', 2, 'WITHVALUES'],
             ],
         ];
     }

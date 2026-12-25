@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -38,9 +38,9 @@ class INFO extends RedisCommand
 
         if (strpos($lines[0], '#') === 0) {
             return $this->parseNewResponseFormat($lines);
-        } else {
-            return $this->parseOldResponseFormat($lines);
         }
+
+        return $this->parseOldResponseFormat($lines);
     }
 
     /**
@@ -56,9 +56,13 @@ class INFO extends RedisCommand
                 continue;
             }
 
-            if (preg_match('/^# (\w+)$/', $row, $matches)) {
+            if (preg_match('/^# (.+)$/', $row, $matches)) {
                 $info[$matches[1]] = [];
                 $current = &$info[$matches[1]];
+                continue;
+            }
+
+            if (strpos($row, ':') === false) {
                 continue;
             }
 
@@ -153,5 +157,14 @@ class INFO extends RedisCommand
         }
 
         return $parsedData;
+    }
+
+    /**
+     * @param                          $data
+     * @return array|mixed|string|null
+     */
+    public function parseResp3Response($data)
+    {
+        return $this->parseResponse($data);
     }
 }

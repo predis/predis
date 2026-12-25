@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -106,6 +106,20 @@ class PEXPIREAT_Test extends PredisCommandTestCase
     public function testDeletesKeysOnPastUnixTime(): void
     {
         $redis = $this->getClient();
+
+        $redis->set('foo', 'bar');
+
+        $this->assertSame(1, $redis->expireat('foo', time() - 100000));
+        $this->assertSame(0, $redis->exists('foo'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testDeletesKeysOnPastUnixTimeResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->set('foo', 'bar');
 

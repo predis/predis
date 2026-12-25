@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,10 +12,16 @@
 
 namespace Predis\Connection;
 
-use InvalidArgumentException;
+use Exception;
 use Predis\Command\CommandInterface;
+use Predis\Command\RawCommand;
 use Predis\CommunicationException;
+use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Protocol\Parser\ParserStrategyResolver;
+use Predis\Protocol\Parser\Strategy\ParserStrategyInterface;
 use Predis\Protocol\ProtocolException;
+use Predis\TimeoutException;
 
 /**
  * Base class with the common logic used by connection classes to communicate
@@ -23,18 +29,51 @@ use Predis\Protocol\ProtocolException;
  */
 abstract class AbstractConnection implements NodeConnectionInterface
 {
-    private $resource;
+    /**
+     * @var ParserStrategyInterface
+     */
+    protected $parserStrategy;
+
+    /**
+     * @var int|null
+     */
+    protected $clientId;
+
+    protected $resource;
     private $cachedId;
 
+    /**
+     * Start time of the connection being established, when the metrics collector measures it.
+     *
+     * @var int|float|null
+     */
+    private $connectStart;
+
     protected $parameters;
+
+    /**
+     * @var RawCommand[]
+     */
     protected $initCommands = [];
+
+    /**
+     * Commands that restore server-side session state (e.g. HIMPORT fieldsets)
+     * on the physical connection. Unlike init commands, these are keyed so they
+     * can be replaced and removed, are replayed best-effort after init commands
+     * on every (re)connect, and are intentionally excluded from serialization: a
+     * deserialized or freshly created connection is a new server session.
+     *
+     * @var array<string, CommandInterface>
+     */
+    protected $sessionCommands = [];
 
     /**
      * @param ParametersInterface $parameters Initialization parameters for the connection.
      */
     public function __construct(ParametersInterface $parameters)
     {
-        $this->parameters = $this->assertParameters($parameters);
+        $this->parameters = $parameters;
+        $this->setParserStrategy();
     }
 
     /**
@@ -47,23 +86,6 @@ abstract class AbstractConnection implements NodeConnectionInterface
     }
 
     /**
-     * Checks some of the parameters used to initialize the connection.
-     *
-     * @param ParametersInterface $parameters Initialization parameters for the connection.
-     *
-     * @return ParametersInterface
-     * @throws InvalidArgumentException
-     */
-    abstract protected function assertParameters(ParametersInterface $parameters);
-
-    /**
-     * Creates the underlying resource used to communicate with Redis.
-     *
-     * @return mixed
-     */
-    abstract protected function createResource();
-
-    /**
      * {@inheritdoc}
      */
     public function isConnected()
@@ -74,15 +96,47 @@ abstract class AbstractConnection implements NodeConnectionInterface
     /**
      * {@inheritdoc}
      */
+    public function hasDataToRead(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Creates a stream resource to communicate with Redis.
+     *
+     * @return mixed
+     * @throws StreamInitException
+     */
+    abstract protected function createResource();
+
+    /**
+     * {@inheritdoc}
+     */
     public function connect()
     {
         if (!$this->isConnected()) {
+            $collector = ObservabilityInstance::getInstance()->getCollector();
+            $this->connectStart = $collector ? $collector->startConnectionTimer() : null;
+
             $this->resource = $this->createResource();
 
             return true;
         }
 
         return false;
+    }
+
+    /**
+     * Reports to the metrics collector a connection that completed its handshake.
+     * Must be called by subclasses at the end of connect().
+     */
+    protected function onConnected(): void
+    {
+        if ($this->connectStart !== null && $collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->recordConnectionCreateTime($this, $this->connectStart);
+        }
+
+        $this->connectStart = null;
     }
 
     /**
@@ -99,6 +153,58 @@ abstract class AbstractConnection implements NodeConnectionInterface
     public function addConnectCommand(CommandInterface $command)
     {
         $this->initCommands[] = $command;
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function getInitCommands(): array
+    {
+        return $this->initCommands;
+    }
+
+    /**
+     * Registers (or replaces) a session command under the given key so it is
+     * replayed on the next (re)connect. Keying makes replacement idempotent.
+     *
+     * @param string           $key     Identifier for the session command.
+     * @param CommandInterface $command Command replayed to restore session state.
+     */
+    public function addSessionCommand(string $key, CommandInterface $command): void
+    {
+        $this->sessionCommands[$key] = $command;
+    }
+
+    /**
+     * Removes a single session command previously registered under the key.
+     *
+     * @param string $key Identifier for the session command.
+     */
+    public function removeSessionCommand(string $key): void
+    {
+        unset($this->sessionCommands[$key]);
+    }
+
+    /**
+     * Removes every session command whose key starts with the given prefix.
+     *
+     * @param string $prefix Key prefix (e.g. "himport:") to match.
+     */
+    public function removeSessionCommandsByPrefix(string $prefix): void
+    {
+        foreach (array_keys($this->sessionCommands) as $key) {
+            if (strpos($key, $prefix) === 0) {
+                unset($this->sessionCommands[$key]);
+            }
+        }
+    }
+
+    /**
+     * @return array<string, CommandInterface>
+     */
+    public function getSessionCommands(): array
+    {
+        return $this->sessionCommands;
     }
 
     /**
@@ -122,20 +228,37 @@ abstract class AbstractConnection implements NodeConnectionInterface
     /**
      * Helper method to handle connection errors.
      *
-     * @param string $message Error message.
-     * @param int    $code    Error code.
+     * @param  string                 $message  Error message.
+     * @param  int                    $code     Error code.
+     * @param  Exception|null         $previous Error returned by the server, when it caused the failure.
+     * @throws CommunicationException
      */
-    protected function onConnectionError($message, $code = 0)
+    protected function onConnectionError($message, $code = 0, ?Exception $previous = null): void
     {
         CommunicationException::handle(
-            new ConnectionException($this, "$message [{$this->getParameters()}]", $code)
+            new ConnectionException($this, "$message [{$this->getParameters()}]", $code, $previous)
+        );
+    }
+
+    /**
+     * Helper method to handle timeout errors.
+     *
+     * @param  int                    $code
+     * @return void
+     * @throws CommunicationException
+     */
+    protected function onTimeoutError(int $code = 0): void
+    {
+        CommunicationException::handle(
+            new TimeoutException($this, $code)
         );
     }
 
     /**
      * Helper method to handle protocol errors.
      *
-     * @param string $message Error message.
+     * @param  string                 $message Error message.
+     * @throws CommunicationException
      */
     protected function onProtocolError($message)
     {
@@ -181,6 +304,14 @@ abstract class AbstractConnection implements NodeConnectionInterface
     }
 
     /**
+     * {@inheritDoc}
+     */
+    public function getClientId(): ?int
+    {
+        return $this->clientId;
+    }
+
+    /**
      * {@inheritdoc}
      */
     public function __toString()
@@ -198,5 +329,16 @@ abstract class AbstractConnection implements NodeConnectionInterface
     public function __sleep()
     {
         return ['parameters', 'initCommands'];
+    }
+
+    /**
+     * Set parser strategy for given connection.
+     *
+     * @return void
+     */
+    protected function setParserStrategy(): void
+    {
+        $strategyResolver = new ParserStrategyResolver();
+        $this->parserStrategy = $strategyResolver->resolve((int) $this->parameters->protocol);
     }
 }

@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 /**
@@ -59,6 +60,22 @@ class GETEX_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider keysProvider
      * @param  array  $kvPair
@@ -77,6 +94,20 @@ class GETEX_Test extends PredisCommandTestCase
         $redis->set(...$kvPair);
 
         $this->assertSame($expectedResponse, $redis->getex(...$arguments));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 6.2.0
+     */
+    public function testReturnsValueAndSetExpirationTimeForGivenKeyResp3(): void
+    {
+        $redis = $this->getClient();
+
+        $redis->set('key', 'value');
+
+        $this->assertSame('value', $redis->getex('key', '', false));
     }
 
     /**
@@ -175,6 +206,24 @@ class GETEX_Test extends PredisCommandTestCase
             'without value provided' => [
                 ['key', 'ex'],
                 'You should provide value for current modifier',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with key only' => [
+                ['key'],
+                ['prefix:key'],
+            ],
+            'with EX modifier' => [
+                ['key', 'ex', 10],
+                ['prefix:key', 'EX', 10],
+            ],
+            'with PERSIST modifier' => [
+                ['key', 'persist'],
+                ['prefix:key', 'PERSIST'],
             ],
         ];
     }

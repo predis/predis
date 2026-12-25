@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -149,6 +149,26 @@ class XREVRANGE_Test extends PredisCommandTestCase
     public function testMultipleKeys(): void
     {
         $redis = $this->getClient();
+
+        $redis->xadd('stream', ['key1' => 'val1', 'key2' => 'val2'], '0-1');
+        $redis->xadd('stream', ['key1' => 'val1', 'key2' => 'val2'], '1-1');
+
+        $this->assertSame(
+            [
+                '1-1' => ['key1' => 'val1', 'key2' => 'val2'],
+                '0-1' => ['key1' => 'val1', 'key2' => 'val2'],
+            ],
+            $redis->xrevrange('stream', '+', '-')
+        );
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testMultipleKeysResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->xadd('stream', ['key1' => 'val1', 'key2' => 'val2'], '0-1');
         $redis->xadd('stream', ['key1' => 'val1', 'key2' => 'val2'], '1-1');

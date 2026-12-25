@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -29,7 +29,7 @@ class Commands implements OptionInterface
      */
     public function filter(OptionsInterface $options, $value)
     {
-        if (is_callable($value)) {
+        if (!is_string($value) && is_callable($value)) {
             $value = call_user_func($value, $options);
         }
 
@@ -39,12 +39,11 @@ class Commands implements OptionInterface
             return $this->createFactoryByArray($options, $value);
         } elseif (is_string($value)) {
             return $this->createFactoryByString($options, $value);
-        } else {
-            throw new InvalidArgumentException(sprintf(
-                '%s expects a valid command factory',
-                static::class
-            ));
         }
+        throw new InvalidArgumentException(sprintf(
+            '%s expects a valid command factory',
+            static::class
+        ));
     }
 
     /**

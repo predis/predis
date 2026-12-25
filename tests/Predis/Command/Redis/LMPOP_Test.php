@@ -4,13 +4,15 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
 namespace Predis\Command\Redis;
+
+use Predis\Command\PrefixableCommand;
 
 /**
  * @group commands
@@ -86,6 +88,39 @@ class LMPOP_Test extends PredisCommandTestCase
 
         $this->assertSame($expectedResponse, $actualResponse);
         $this->assertSame($expectedModifiedList, $redis->lrange($key, 0, -1));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testPopElementsFromGivenListResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->lpush('key', 'elem1', 'elem2', 'elem3');
+        $actualResponse = $redis->lmpop(['key1', 'key']);
+
+        $this->assertSame(['key' => ['elem3']], $actualResponse);
+        $this->assertSame(['elem2', 'elem1'], $redis->lrange('key', 0, -1));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $actualArguments = [['key1', 'key2'], 'left', 10];
+        $prefix = 'prefix:';
+        $expectedArguments = [2, 'prefix:key1', 'prefix:key2', 'LEFT', 'COUNT', 10];
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     public function argumentsProvider(): array

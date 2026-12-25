@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -86,6 +86,22 @@ class LRANGE_Test extends PredisCommandTestCase
     public function testReturnsListSliceWithPositiveStartAndStop(): void
     {
         $redis = $this->getClient();
+
+        $redis->rpush('letters', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'l');
+
+        $this->assertSame(['a', 'b', 'c', 'd'], $redis->lrange('letters', 0, 3));
+        $this->assertSame(['e', 'f', 'g', 'h'], $redis->lrange('letters', 4, 7));
+        $this->assertSame(['a', 'b'], $redis->lrange('letters', 0, 1));
+        $this->assertSame(['a'], $redis->lrange('letters', 0, 0));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsListSliceWithPositiveStartAndStopResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->rpush('letters', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'l');
 

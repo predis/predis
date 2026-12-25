@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis\Json;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\PredisCommandTestCase;
 
 class JSONDEBUG_Test extends PredisCommandTestCase
@@ -55,7 +56,22 @@ class JSONDEBUG_Test extends PredisCommandTestCase
     }
 
     /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
+     * @group relay-resp3
      * @dataProvider jsonProvider
      * @param  array  $jsonArguments
      * @param  string $key
@@ -77,6 +93,21 @@ class JSONDEBUG_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @return void
+     * @requiresRedisJsonVersion >= 1.0.0
+     */
+    public function testMemoryReturnsCorrectMemoryUsageAboutJsonResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->jsonset('key', '$', '{"key1":"value1","key2":"value2"}');
+
+        $this->assertGreaterThan(0, $redis->jsondebug->memory('key', '$'));
+    }
+
+    /**
+     * @group connected
+     * @group relay-resp3
      * @return void
      * @requiresRedisJsonVersion >= 1.0.0
      */
@@ -117,6 +148,24 @@ class JSONDEBUG_Test extends PredisCommandTestCase
                 ['key', '$', '{"key1":{"key2":"value2"}}'],
                 'key',
                 '$.key3',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'MEMORY with path' => [
+                ['MEMORY', 'key', '$'],
+                ['MEMORY', 'prefix:key', '$'],
+            ],
+            'MEMORY without path' => [
+                ['MEMORY', 'key'],
+                ['MEMORY', 'prefix:key'],
+            ],
+            'HELP' => [
+                ['HELP'],
+                ['HELP'],
             ],
         ];
     }

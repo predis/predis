@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -192,6 +192,48 @@ BUFFER;
     /**
      * @group disconnected
      */
+    public function testCanParseSectionNamesContainingSpaces(): void
+    {
+        // INFO output from Valkey 9
+        $raw = <<<BUFFER
+# Cluster
+cluster_enabled:0
+
+# Cluster Info
+
+# Scripting Engines
+engines_count:1
+engines_total_used_memory:69632
+engines_total_memory_overhead:56
+engine_0:name=LUA,module=lua,abi_version=4,used_memory=69632,memory_overhead=56
+
+# Keyspace
+db0:keys=2,expires=0
+
+BUFFER;
+
+        $expected = [
+            'Cluster' => [
+                'cluster_enabled' => '0',
+            ],
+            'Cluster Info' => [],
+            'Scripting Engines' => [
+                'engines_count' => '1',
+                'engines_total_used_memory' => '69632',
+                'engines_total_memory_overhead' => '56',
+                'engine_0' => 'name=LUA,module=lua,abi_version=4,used_memory=69632,memory_overhead=56',
+            ],
+            'Keyspace' => [
+                'db0' => ['keys' => '2', 'expires' => '0'],
+            ],
+        ];
+
+        $this->assertSame($expected, $this->getCommand()->parseResponse($raw));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testCanParseOldResponsesFormat(): void
     {
         $raw = <<<BUFFER
@@ -311,6 +353,34 @@ BUFFER;
 
         $this->assertIsArray($info = $redis->executeCommand($command));
         $this->assertArrayHasKey('redis_version', $info['Server'] ?? $info);
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsAnArrayOfInfoResp3(): void
+    {
+        $redis = $this->getResp3Client();
+        $command = $this->getCommand();
+
+        $this->assertIsArray($info = $redis->executeCommand($command));
+        $this->assertArrayHasKey('redis_version', $info['Server'] ?? $info);
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 7.9.0
+     */
+    public function testExposeSearchInformation(): void
+    {
+        $this->markTestSkipped('Skipped due to a bug in 8.0-M05. Should be removed in the next version.');
+
+        $redis = $this->getClient();
+
+        $this->assertArrayHasKey('search', $redis->info('modules')['Modules']);
+        $this->assertNotEmpty($redis->info('search'));
+        $this->assertArrayHasKey('search', $redis->info('everything')['Modules']);
     }
 
     /**

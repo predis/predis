@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -150,6 +150,24 @@ class ZRANGEBYSCORE_Test extends PredisCommandTestCase
     public function testReturnsElementsInScoreRange(): void
     {
         $redis = $this->getClient();
+
+        $redis->zadd('letters', -10, 'a', 0, 'b', 10, 'c', 20, 'd', 20, 'e', 30, 'f');
+
+        $this->assertSame(['a'], $redis->zrangebyscore('letters', -10, -10));
+        $this->assertSame(['c', 'd', 'e', 'f'], $redis->zrangebyscore('letters', 10, 30));
+        $this->assertSame(['d', 'e'], $redis->zrangebyscore('letters', 20, 20));
+        $this->assertSame([], $redis->zrangebyscore('letters', 30, 0));
+
+        $this->assertSame([], $redis->zrangebyscore('unknown', 0, 30));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsElementsInScoreRangeResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->zadd('letters', -10, 'a', 0, 'b', 10, 'c', 20, 'd', 20, 'e', 30, 'f');
 

@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -32,7 +32,7 @@ abstract class PrefixableCommand extends Command implements PrefixableCommandInt
      */
     public function applyPrefixForAllArguments(string $prefix): void
     {
-        $this->setArguments(
+        $this->setRawArguments(
             array_map(static function ($key) use ($prefix) {
                 return $prefix . $key;
             }, $this->getArguments())
@@ -47,9 +47,10 @@ abstract class PrefixableCommand extends Command implements PrefixableCommandInt
      */
     public function applyPrefixForFirstArgument(string $prefix): void
     {
-        $arguments = $this->getArguments();
-        $arguments[0] = $prefix . $arguments[0];
-        $this->setArguments($arguments);
+        if ($arguments = $this->getArguments()) {
+            $arguments[0] = $prefix . $arguments[0];
+            $this->setRawArguments($arguments);
+        }
     }
 
     /**
@@ -107,5 +108,46 @@ abstract class PrefixableCommand extends Command implements PrefixableCommandInt
 
             $this->setRawArguments($arguments);
         }
+    }
+
+    /**
+     * Applies prefix for the first two arguments.
+     *
+     * @param  string $prefix
+     * @return void
+     */
+    public function applyPrefixForFirstTwoArguments(string $prefix): void
+    {
+        $arguments = array_values($this->getArguments());
+
+        for ($i = 0, $count = min(2, count($arguments)); $i < $count; ++$i) {
+            $arguments[$i] = "$prefix{$arguments[$i]}";
+        }
+
+        $this->setRawArguments($arguments);
+    }
+
+    /**
+     * Applies prefix for the keys following a numkeys argument.
+     *
+     * @param  string $prefix
+     * @param  int    $numkeysOffset Position of the numkeys argument
+     * @return void
+     */
+    public function applyPrefixForNumkeysArguments(string $prefix, int $numkeysOffset): void
+    {
+        $arguments = array_values($this->getArguments());
+
+        if (!isset($arguments[$numkeysOffset])) {
+            return;
+        }
+
+        $lastKeyOffset = min($numkeysOffset + (int) $arguments[$numkeysOffset], count($arguments) - 1);
+
+        for ($i = $numkeysOffset + 1; $i <= $lastKeyOffset; ++$i) {
+            $arguments[$i] = "$prefix{$arguments[$i]}";
+        }
+
+        $this->setRawArguments($arguments);
     }
 }

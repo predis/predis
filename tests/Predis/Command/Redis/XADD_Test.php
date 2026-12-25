@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -39,9 +39,9 @@ class XADD_Test extends PredisCommandTestCase
     {
         /** @var PrefixableCommand $command */
         $command = $this->getCommand();
-        $actualArguments = ['arg1', 'arg2', 'arg3', 'arg4'];
+        $actualArguments = ['key', ['entry' => 'value']];
         $prefix = 'prefix:';
-        $expectedArguments = ['prefix:arg1', '*'];
+        $expectedArguments = ['prefix:key', '*', 'entry', 'value'];
 
         $command->setArguments($actualArguments);
         $command->prefixKeys($prefix);
@@ -112,6 +112,55 @@ class XADD_Test extends PredisCommandTestCase
             ['stream', '*', 'key', 'val'],
         ];
 
+        $data[] = [
+            ['stream', ['key' => 'val'], '2-3', ['trimming' => 'KEEPREF']],
+            ['stream', 'KEEPREF', '2-3', 'key', 'val'],
+        ];
+
+        $data[] = [
+            ['stream', ['key' => 'val'], '*', ['trimming' => 'KEEPREF']],
+            ['stream', 'KEEPREF', '*', 'key', 'val'],
+        ];
+
+        $data[] = [
+            [
+                'stream',
+                ['key' => 'val'],
+                '*',
+                ['trim' => ['MINID', '~', '0-1'], 'limit' => 5, 'nomkstream' => true, 'trimming' => 'KEEPREF'],
+            ],
+            ['stream', 'NOMKSTREAM', 'KEEPREF', 'MINID', '~', '0-1', 'LIMIT', 5, '*', 'key', 'val'],
+        ];
+
+        // Test IDMPAUTO option
+        $data[] = [
+            ['stream', ['key' => 'val'], '*', ['idmpauto' => 'producer1']],
+            ['stream', 'IDMPAUTO', 'producer1', '*', 'key', 'val'],
+        ];
+
+        // Test IDMP option
+        $data[] = [
+            ['stream', ['key' => 'val'], '*', ['idmp' => ['producer1', '42']]],
+            ['stream', 'IDMP', 'producer1', '42', '*', 'key', 'val'],
+        ];
+
+        // Test IDMPAUTO with trimming
+        $data[] = [
+            ['stream', ['key' => 'val'], '*', ['idmpauto' => 'producer1', 'trimming' => 'KEEPREF']],
+            ['stream', 'KEEPREF', 'IDMPAUTO', 'producer1', '*', 'key', 'val'],
+        ];
+
+        // Test IDMP with trim and nomkstream
+        $data[] = [
+            [
+                'stream',
+                ['key' => 'val'],
+                '*',
+                ['idmp' => ['producer1', '42'], 'trim' => ['MAXLEN', '~', '100'], 'nomkstream' => true],
+            ],
+            ['stream', 'NOMKSTREAM', 'IDMP', 'producer1', '42', 'MAXLEN', '~', '100', '*', 'key', 'val'],
+        ];
+
         return $data;
     }
 
@@ -138,6 +187,19 @@ class XADD_Test extends PredisCommandTestCase
     public function testAddsToStreamWithDefaults(): void
     {
         $redis = $this->getClient();
+
+        $redis->xadd('stream', ['key' => 'val']);
+
+        $this->assertSame(1, $redis->xlen('stream'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testAddsToStreamWithDefaultsResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->xadd('stream', ['key' => 'val']);
 
@@ -306,5 +368,58 @@ class XADD_Test extends PredisCommandTestCase
 
         $redis->set('foo', 'bar');
         $redis->xadd('foo', ['key' => 'val']);
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 8.5.0
+     */
+    public function testIdmpautoGeneratesSameIdForSameContent(): void
+    {
+        $redis = $this->getClient();
+
+        // Add the same message twice with IDMPAUTO
+        $id1 = $redis->xadd('stream', ['field1' => 'value1', 'field2' => 'value2'], '*', ['idmpauto' => 'producer1']);
+        $id2 = $redis->xadd('stream', ['field1' => 'value1', 'field2' => 'value2'], '*', ['idmpauto' => 'producer1']);
+
+        // Both should return the same ID (idempotent)
+        $this->assertSame($id1, $id2);
+        // Only one entry should exist in the stream
+        $this->assertSame(1, $redis->xlen('stream'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 8.5.0
+     */
+    public function testIdmpUsesSameIdForSameIid(): void
+    {
+        $redis = $this->getClient();
+
+        // Add the same message twice with IDMP using the same iid
+        $id1 = $redis->xadd('stream', ['field1' => 'value1', 'field2' => 'value2'], '*', ['idmp' => ['producer1', '42']]);
+        $id2 = $redis->xadd('stream', ['field1' => 'value1', 'field2' => 'value2'], '*', ['idmp' => ['producer1', '42']]);
+
+        // Both should return the same ID (idempotent)
+        $this->assertSame($id1, $id2);
+        // Only one entry should exist in the stream
+        $this->assertSame(1, $redis->xlen('stream'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 8.5.0
+     */
+    public function testIdmpWithDifferentIidCreatesNewEntry(): void
+    {
+        $redis = $this->getClient();
+
+        // Add messages with different iids
+        $id1 = $redis->xadd('stream', ['field1' => 'value1'], '*', ['idmp' => ['producer1', '42']]);
+        $id2 = $redis->xadd('stream', ['field1' => 'value1'], '*', ['idmp' => ['producer1', '43']]);
+
+        // Should create two different entries
+        $this->assertNotSame($id1, $id2);
+        $this->assertSame(2, $redis->xlen('stream'));
     }
 }

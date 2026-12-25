@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 class ZRANGESTORE_Test extends PredisCommandTestCase
@@ -50,6 +51,22 @@ class ZRANGESTORE_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -97,6 +114,27 @@ class ZRANGESTORE_Test extends PredisCommandTestCase
 
         $this->assertSame($expectedResultingElements, $actualResponse);
         $this->assertSame($expectedResponse, $redis->zrange('destination', 0, -1));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testStoresSortedSetRangesResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->zadd('source', 1, 'member1', 2, 'member2', 3, 'member3');
+        $actualResponse = $redis->zrangestore(
+            'destination',
+            'source',
+            0,
+            -1
+        );
+
+        $this->assertSame(3, $actualResponse);
+        $this->assertSame(['member1', 'member2', 'member3'], $redis->zrange('destination', 0, -1));
     }
 
     /**
@@ -276,6 +314,24 @@ class ZRANGESTORE_Test extends PredisCommandTestCase
             ],
             'wrong LIMIT argument type' => [
                 0, -1, false, false, 'wrong value', 0, 0, 'Wrong limit argument type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'without optional arguments' => [
+                ['destination', 'source', 0, -1, false, false, false, 0, 0],
+                ['prefix:destination', 'prefix:source', 0, -1],
+            ],
+            'with BYLEX argument' => [
+                ['destination', 'source', '[a', '[z', 'bylex', false, false, 0, 0],
+                ['prefix:destination', 'prefix:source', '[a', '[z', 'BYLEX'],
+            ],
+            'with BYSCORE, REV and LIMIT arguments' => [
+                ['destination', 'source', 0, -1, 'byscore', true, true, 5, 10],
+                ['prefix:destination', 'prefix:source', 0, -1, 'BYSCORE', 'REV', 'LIMIT', 5, 10],
             ],
         ];
     }

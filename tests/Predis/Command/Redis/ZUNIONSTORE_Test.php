@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -118,6 +118,53 @@ class ZUNIONSTORE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @return void
+     * @requiresRedisVersion >= 8.7.2
+     */
+    public function testStoresUnionValuesWithCountAggregate(): void
+    {
+        $redis = $this->getClient();
+
+        $redis->zadd('test-zunionstore1', 1, 'member1', 2, 'member2', 3, 'member3');
+        $redis->zadd('test-zunionstore2', 1, 'member1', 2, 'member2');
+
+        $actualResponse = $redis->zunionstore(
+            'destination',
+            ['test-zunionstore1', 'test-zunionstore2'],
+            [],
+            'count'
+        );
+
+        $this->assertSame(3, $actualResponse);
+        $this->assertEquals(
+            ['member3' => '1', 'member1' => '2', 'member2' => '2'],
+            $redis->zrange('destination', 0, -1, ['withscores' => true])
+        );
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testStoresUnionValuesOnSortedSetsResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->zadd('test-zunionstore1', 1, 'member1', 2, 'member2', 3, 'member3');
+        $redis->zadd('test-zunionstore2', 1, 'member1', 2, 'member2');
+
+        $actualResponse = $redis->zunionstore('destination', ['test-zunionstore1', 'test-zunionstore2']);
+
+        $this->assertSame(3, $actualResponse);
+        $this->assertSame(
+            [['member1' => 2.0], ['member3' => 3.0], ['member2' => 4.0]],
+            $redis->zrange('destination', 0, -1, ['withscores' => true])
+        );
+    }
+
+    /**
+     * @group connected
      * @requiresRedisVersion >= 2.0.0
      */
     public function testThrowsExceptionOnWrongType(): void
@@ -179,6 +226,10 @@ class ZUNIONSTORE_Test extends PredisCommandTestCase
                     'aggregate' => 'min',
                 ]],
                 ['destination', 2, 'key1', 'key2', 'WEIGHTS', 1, 2, 'AGGREGATE', 'MIN'],
+            ],
+            'with count aggregate' => [
+                ['destination', ['key1', 'key2'], [], 'count'],
+                ['destination', 2, 'key1', 'key2', 'AGGREGATE', 'COUNT'],
             ],
         ];
     }
@@ -247,7 +298,7 @@ class ZUNIONSTORE_Test extends PredisCommandTestCase
                 ['key1'],
                 [],
                 'wrong',
-                'Aggregate argument accepts only: min, max, sum values',
+                'Aggregate argument accepts only: min, max, sum, count values',
             ],
         ];
     }

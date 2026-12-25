@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,11 +12,24 @@
 
 namespace Predis\Connection;
 
-use InvalidArgumentException;
 use Predis\Command\CommandInterface;
-use Predis\Response\Error as ErrorResponse;
+use Predis\Command\RawCommand;
+use Predis\CommunicationException;
+use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\Resource\Stream;
+use Predis\Connection\Resource\StreamFactory;
+use Predis\Connection\Resource\StreamFactoryInterface;
+use Predis\Consumer\Push\PushNotificationException;
+use Predis\Consumer\Push\PushResponse;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Protocol\Parser\Strategy\Resp2Strategy;
+use Predis\Protocol\Parser\Strategy\Resp3Strategy;
+use Predis\Protocol\Parser\UnexpectedTypeException;
+use Predis\Response\Error;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
-use Predis\Response\Status as StatusResponse;
+use Predis\Response\ServerException;
+use Psr\Http\Message\StreamInterface;
+use RuntimeException;
 
 /**
  * Standard connection to Redis servers implemented on top of PHP's streams.
@@ -32,9 +45,31 @@ use Predis\Response\Status as StatusResponse;
  *  - tcp_nodelay: enables or disables Nagle's algorithm for coalescing.
  *  - persistent: the connection is left intact after a GC collection.
  *  - ssl: context options array (see http://php.net/manual/en/context.ssl.php)
+ *
+ * @method StreamInterface getResource()
  */
 class StreamConnection extends AbstractConnection
 {
+    /**
+     * @var StreamFactoryInterface
+     */
+    protected $streamFactory;
+
+    /**
+     * @var string|null
+     */
+    protected $peerName;
+
+    /**
+     * @param ParametersInterface         $parameters
+     * @param StreamFactoryInterface|null $factory
+     */
+    public function __construct(ParametersInterface $parameters, ?StreamFactoryInterface $factory = null)
+    {
+        parent::__construct($parameters);
+        $this->streamFactory = $factory ?? new StreamFactory();
+    }
+
     /**
      * Disconnects from the server and destroys the underlying resource when the
      * garbage collector kicks in only if the connection has not been marked as
@@ -52,174 +87,9 @@ class StreamConnection extends AbstractConnection
     /**
      * {@inheritdoc}
      */
-    protected function assertParameters(ParametersInterface $parameters)
+    protected function createResource(): StreamInterface
     {
-        switch ($parameters->scheme) {
-            case 'tcp':
-            case 'redis':
-            case 'unix':
-            case 'tls':
-            case 'rediss':
-                break;
-
-            default:
-                throw new InvalidArgumentException("Invalid scheme: '$parameters->scheme'.");
-        }
-
-        return $parameters;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    protected function createResource()
-    {
-        switch ($this->parameters->scheme) {
-            case 'tcp':
-            case 'redis':
-                return $this->tcpStreamInitializer($this->parameters);
-
-            case 'unix':
-                return $this->unixStreamInitializer($this->parameters);
-
-            case 'tls':
-            case 'rediss':
-                return $this->tlsStreamInitializer($this->parameters);
-
-            default:
-                throw new InvalidArgumentException("Invalid scheme: '{$this->parameters->scheme}'.");
-        }
-    }
-
-    /**
-     * Creates a connected stream socket resource.
-     *
-     * @param ParametersInterface $parameters Connection parameters.
-     * @param string              $address    Address for stream_socket_client().
-     * @param int                 $flags      Flags for stream_socket_client().
-     *
-     * @return resource
-     */
-    protected function createStreamSocket(ParametersInterface $parameters, $address, $flags)
-    {
-        $timeout = (isset($parameters->timeout) ? (float) $parameters->timeout : 5.0);
-        $context = stream_context_create(['socket' => ['tcp_nodelay' => (bool) $parameters->tcp_nodelay]]);
-
-        if (!$resource = @stream_socket_client($address, $errno, $errstr, $timeout, $flags, $context)) {
-            $this->onConnectionError(trim($errstr), $errno);
-        }
-
-        if (isset($parameters->read_write_timeout)) {
-            $rwtimeout = (float) $parameters->read_write_timeout;
-            $rwtimeout = $rwtimeout > 0 ? $rwtimeout : -1;
-            $timeoutSeconds = floor($rwtimeout);
-            $timeoutUSeconds = ($rwtimeout - $timeoutSeconds) * 1000000;
-            stream_set_timeout($resource, $timeoutSeconds, $timeoutUSeconds);
-        }
-
-        return $resource;
-    }
-
-    /**
-     * Initializes a TCP stream resource.
-     *
-     * @param ParametersInterface $parameters Initialization parameters for the connection.
-     *
-     * @return resource
-     */
-    protected function tcpStreamInitializer(ParametersInterface $parameters)
-    {
-        if (!filter_var($parameters->host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            $address = "tcp://$parameters->host:$parameters->port";
-        } else {
-            $address = "tcp://[$parameters->host]:$parameters->port";
-        }
-
-        $flags = STREAM_CLIENT_CONNECT;
-
-        if (isset($parameters->async_connect) && $parameters->async_connect) {
-            $flags |= STREAM_CLIENT_ASYNC_CONNECT;
-        }
-
-        if (isset($parameters->persistent)) {
-            if (false !== $persistent = filter_var($parameters->persistent, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)) {
-                $flags |= STREAM_CLIENT_PERSISTENT;
-
-                if ($persistent === null) {
-                    $address = "{$address}/{$parameters->persistent}";
-                }
-            }
-        }
-
-        return $this->createStreamSocket($parameters, $address, $flags);
-    }
-
-    /**
-     * Initializes a UNIX stream resource.
-     *
-     * @param ParametersInterface $parameters Initialization parameters for the connection.
-     *
-     * @return resource
-     */
-    protected function unixStreamInitializer(ParametersInterface $parameters)
-    {
-        if (!isset($parameters->path)) {
-            throw new InvalidArgumentException('Missing UNIX domain socket path.');
-        }
-
-        $flags = STREAM_CLIENT_CONNECT;
-
-        if (isset($parameters->persistent)) {
-            if (false !== $persistent = filter_var($parameters->persistent, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)) {
-                $flags |= STREAM_CLIENT_PERSISTENT;
-
-                if ($persistent === null) {
-                    throw new InvalidArgumentException(
-                        'Persistent connection IDs are not supported when using UNIX domain sockets.'
-                    );
-                }
-            }
-        }
-
-        return $this->createStreamSocket($parameters, "unix://{$parameters->path}", $flags);
-    }
-
-    /**
-     * Initializes a SSL-encrypted TCP stream resource.
-     *
-     * @param ParametersInterface $parameters Initialization parameters for the connection.
-     *
-     * @return resource
-     */
-    protected function tlsStreamInitializer(ParametersInterface $parameters)
-    {
-        $resource = $this->tcpStreamInitializer($parameters);
-        $metadata = stream_get_meta_data($resource);
-
-        // Detect if crypto mode is already enabled for this stream (PHP >= 7.0.0).
-        if (isset($metadata['crypto'])) {
-            return $resource;
-        }
-
-        if (isset($parameters->ssl) && is_array($parameters->ssl)) {
-            $options = $parameters->ssl;
-        } else {
-            $options = [];
-        }
-
-        if (!isset($options['crypto_type'])) {
-            $options['crypto_type'] = STREAM_CRYPTO_METHOD_TLS_CLIENT;
-        }
-
-        if (!stream_context_set_option($resource, ['ssl' => $options])) {
-            $this->onConnectionError('Error while setting SSL context options');
-        }
-
-        if (!stream_socket_enable_crypto($resource, true, $options['crypto_type'])) {
-            $this->onConnectionError('Error while switching to encrypted communication');
-        }
-
-        return $resource;
+        return $this->streamFactory->createStream($this->parameters);
     }
 
     /**
@@ -227,15 +97,104 @@ class StreamConnection extends AbstractConnection
      */
     public function connect()
     {
-        if (parent::connect() && $this->initCommands) {
-            foreach ($this->initCommands as $command) {
-                $response = $this->executeCommand($command);
+        if (!parent::connect()) {
+            return;
+        }
 
-                if ($response instanceof ErrorResponseInterface) {
-                    $this->onConnectionError("`{$command->getId()}` failed: {$response->getMessage()}", 0);
-                }
+        $this->peerName = null;
+
+        // Read while the socket is open: a failure of the first operation closes it before it is recorded.
+        if (ObservabilityInstance::getInstance()->getCollector()) {
+            $this->getPeerName();
+        }
+
+        if ($this->initCommands) {
+            $responses = $this->sendPipeline($this->initCommands);
+
+            if ($responses[0][0] instanceof ErrorResponseInterface) {
+                // Error in HELLO command, Redis < 6.0.
+                // We need to handle it separately and re-send other commands.
+                $this->handleOnConnectResponse($responses[0][0], $responses[0][1]);
+                $responses = $this->sendPipeline(array_slice($this->initCommands, 1));
+            }
+
+            foreach ($responses as $response) {
+                $this->handleOnConnectResponse($response[0], $response[1]);
             }
         }
+
+        $this->replaySessionCommands();
+        $this->onConnected();
+    }
+
+    /**
+     * Replays registered session commands after a (re)connect.
+     *
+     * Replay is best-effort: a server error for a single command drops only that
+     * entry and never tears down the connection (contrast with init commands,
+     * whose failures raise a ConnectionException). Whatever state could not be
+     * restored is surfaced later as the authoritative server error on the first
+     * command that depends on it.
+     *
+     * @throws CommunicationException
+     */
+    protected function replaySessionCommands(): void
+    {
+        if (!$this->sessionCommands) {
+            return;
+        }
+
+        $keys = array_keys($this->sessionCommands);
+        $responses = $this->sendPipeline(array_values($this->sessionCommands));
+
+        foreach ($responses as $index => $response) {
+            if ($response[0] instanceof ErrorResponseInterface) {
+                unset($this->sessionCommands[$keys[$index]]);
+            }
+        }
+    }
+
+    /**
+     * Sends commands to the server as pipeline and returns responses.
+     *
+     * @param  CommandInterface[]     $commands
+     * @return array<int, array>
+     * @throws CommunicationException
+     */
+    protected function sendPipeline(array $commands): array
+    {
+        $serialisedCommands = '';
+
+        foreach ($commands as $command) {
+            $serialisedCommands .= $command->serializeCommand();
+        }
+
+        $this->write($serialisedCommands);
+        $responses = [];
+
+        foreach ($commands as $command) {
+            $responses[] = [$this->readResponse($command), $command];
+        }
+
+        return $responses;
+    }
+
+    /**
+     * Returns the address of the server the connection is, or was last, connected to.
+     *
+     * It is the resolved peer of the socket (for example "127.0.0.1:6379"), which may
+     * differ from the host given in the connection parameters.
+     *
+     * @return string|null
+     */
+    public function getPeerName(): ?string
+    {
+        if ($this->peerName === null && $this->isConnected()) {
+            $stream = $this->getResource();
+            $this->peerName = $stream instanceof Stream ? $stream->getPeerName() : null;
+        }
+
+        return $this->peerName;
     }
 
     /**
@@ -244,109 +203,120 @@ class StreamConnection extends AbstractConnection
     public function disconnect()
     {
         if ($this->isConnected()) {
-            $resource = $this->getResource();
-            if (is_resource($resource)) {
-                fclose($resource);
-            }
+            $this->getResource()->close();
+
             parent::disconnect();
         }
     }
 
     /**
-     * Performs a write operation over the stream of the buffer containing a
-     * command serialized with the Redis wire protocol.
-     *
-     * @param string $buffer Representation of a command in the Redis wire protocol.
+     * {@inheritDoc}
+     * @throws CommunicationException
      */
-    protected function write($buffer)
+    public function write(string $buffer): void
     {
-        $socket = $this->getResource();
+        $stream = $this->getResource();
 
         while (($length = strlen($buffer)) > 0) {
-            $written = is_resource($socket) ? @fwrite($socket, $buffer) : false;
+            try {
+                $written = $stream->write($buffer);
+            } catch (RuntimeException $e) {
+                $this->onStreamError($e, 'Error while writing bytes to the server.');
+            }
 
-            if ($length === $written) {
+            if ($length === $written) { // @phpstan-ignore-line
                 return;
             }
 
-            if ($written === false || $written === 0) {
-                $this->onConnectionError('Error while writing bytes to the server.');
-            }
-
-            $buffer = substr($buffer, $written);
+            $buffer = substr($buffer, $written); // @phpstan-ignore-line
         }
     }
 
     /**
      * {@inheritdoc}
+     * @throws PushNotificationException
+     * @throws StreamInitException|CommunicationException
      */
     public function read()
     {
-        $socket = $this->getResource();
-        $chunk = fgets($socket);
+        $stream = $this->getResource();
 
-        if ($chunk === false || $chunk === '') {
-            $this->onConnectionError('Error while reading line from the server.');
+        if ($stream->eof()) {
+            $this->onStreamError(new RuntimeException('', 1), 'Stream is already at the end');
         }
 
-        $prefix = $chunk[0];
-        $payload = substr($chunk, 1, -2);
+        try {
+            $chunk = $stream->read(-1);
+        } catch (RuntimeException $e) {
+            $this->onStreamError($e, 'Error while reading line from the server.');
+        }
 
-        switch ($prefix) {
-            case '+':
-                return StatusResponse::get($payload);
+        try {
+            $parsedData = $this->parserStrategy->parseData($chunk); // @phpstan-ignore-line
+        } catch (UnexpectedTypeException $e) {
+            $this->onProtocolError("Unknown response prefix: '{$e->getType()}'.");
 
-            case '$':
-                $size = (int) $payload;
+            return;
+        }
 
-                if ($size === -1) {
-                    return;
+        if (!is_array($parsedData)) {
+            return $parsedData;
+        }
+
+        switch ($parsedData['type']) {
+            case Resp3Strategy::TYPE_PUSH:
+                $data = [];
+
+                for ($i = 0; $i < $parsedData['value']; ++$i) {
+                    $data[$i] = $this->read();
                 }
 
-                $bulkData = '';
-                $bytesLeft = ($size += 2);
+                return new PushResponse($data);
+            case Resp2Strategy::TYPE_ARRAY:
+                $data = [];
 
-                do {
-                    $chunk = is_resource($socket) ? fread($socket, min($bytesLeft, 4096)) : false;
+                for ($i = 0; $i < $parsedData['value']; ++$i) {
+                    $data[$i] = $this->read();
+                }
 
-                    if ($chunk === false || $chunk === '') {
-                        $this->onConnectionError('Error while reading bytes from the server.');
-                    }
+                return $data;
 
-                    $bulkData .= $chunk;
-                    $bytesLeft = $size - strlen($bulkData);
-                } while ($bytesLeft > 0);
+            case Resp2Strategy::TYPE_BULK_STRING:
+                $bulkData = $this->readByChunks($stream, $parsedData['value']);
 
                 return substr($bulkData, 0, -2);
 
-            case '*':
-                $count = (int) $payload;
+            case Resp3Strategy::TYPE_VERBATIM_STRING:
+                $bulkData = $this->readByChunks($stream, $parsedData['value']);
 
-                if ($count === -1) {
-                    return;
+                return substr($bulkData, $parsedData['offset'], -2);
+
+            case Resp3Strategy::TYPE_BLOB_ERROR:
+                $errorMessage = $this->readByChunks($stream, $parsedData['value']);
+
+                return new Error(substr($errorMessage, 0, -2));
+
+            case Resp3Strategy::TYPE_MAP:
+                $data = [];
+
+                for ($i = 0; $i < $parsedData['value']; ++$i) {
+                    $key = $this->read();
+                    $data[$key] = $this->read();
                 }
 
-                $multibulk = [];
+                return $data;
 
-                for ($i = 0; $i < $count; ++$i) {
-                    $multibulk[$i] = $this->read();
+            case Resp3Strategy::TYPE_SET:
+                $data = [];
+
+                for ($i = 0; $i < $parsedData['value']; ++$i) {
+                    $data[] = $this->read();
                 }
 
-                return $multibulk;
-
-            case ':':
-                $integer = (int) $payload;
-
-                return $integer == $payload ? $integer : $payload;
-
-            case '-':
-                return new ErrorResponse($payload);
-
-            default:
-                $this->onProtocolError("Unknown response prefix: '$prefix'.");
-
-                return;
+                return $data;
         }
+
+        return $parsedData;
     }
 
     /**
@@ -354,19 +324,127 @@ class StreamConnection extends AbstractConnection
      */
     public function writeRequest(CommandInterface $command)
     {
-        $commandID = $command->getId();
-        $arguments = $command->getArguments();
+        $buffer = $command->serializeCommand();
+        $this->write($buffer);
+    }
 
-        $cmdlen = strlen($commandID);
-        $reqlen = count($arguments) + 1;
+    /**
+     * {@inheritDoc}
+     */
+    public function hasDataToRead(): bool
+    {
+        return !$this->getResource()->eof();
+    }
 
-        $buffer = "*{$reqlen}\r\n\${$cmdlen}\r\n{$commandID}\r\n";
+    /**
+     * Reads given resource split on chunks with given size.
+     *
+     * @param  StreamInterface        $stream
+     * @param  int                    $chunkSize
+     * @return string
+     * @throws CommunicationException
+     */
+    private function readByChunks(StreamInterface $stream, int $chunkSize): string
+    {
+        $string = '';
+        $bytesLeft = ($chunkSize += 2);
 
-        foreach ($arguments as $argument) {
-            $arglen = strlen(strval($argument));
-            $buffer .= "\${$arglen}\r\n{$argument}\r\n";
+        do {
+            try {
+                $chunk = $stream->read(min($bytesLeft, 4096));
+            } catch (RuntimeException $e) {
+                $this->onStreamError($e, 'Error while reading bytes from the server.');
+            }
+
+            $string .= $chunk; // @phpstan-ignore-line
+            $bytesLeft = $chunkSize - strlen($string);
+        } while ($bytesLeft > 0);
+
+        return $string;
+    }
+
+    /**
+     * Handle response from on-connect command.
+     *
+     * @param                         $response
+     * @param  CommandInterface       $command
+     * @return void
+     * @throws CommunicationException
+     */
+    private function handleOnConnectResponse($response, CommandInterface $command): void
+    {
+        if ($response instanceof ErrorResponseInterface) {
+            $this->handleError($response, $command);
         }
 
-        $this->write($buffer);
+        if ($command->getId() === 'HELLO' && is_array($response)) {
+            // Searching for the CLIENT ID in RESP2 connection tricky because no dictionaries.
+            if (
+                $this->getParameters()->protocol == 2
+                && false !== $key = array_search('id', $response, true)
+            ) {
+                $this->clientId = $response[$key + 1];
+            } elseif ($this->getParameters()->protocol == 3) {
+                $this->clientId = $response['id'];
+            }
+        }
+    }
+
+    /**
+     * Handle server errors.
+     *
+     * @param  ErrorResponseInterface $error
+     * @param  CommandInterface       $failedCommand
+     * @return void
+     * @throws CommunicationException
+     */
+    private function handleError(ErrorResponseInterface $error, CommandInterface $failedCommand): void
+    {
+        if ($failedCommand->getId() === 'CLIENT') {
+            // Do nothing on CLIENT SETINFO command failure
+            return;
+        }
+
+        if ($failedCommand->getId() === 'HELLO') {
+            if (in_array('AUTH', $failedCommand->getArguments(), true)) {
+                $parameters = $this->getParameters();
+
+                // If Redis <= 6.0
+                $auth = new RawCommand('AUTH', [$parameters->password]);
+                $response = $this->executeCommand($auth);
+
+                if ($response instanceof ErrorResponseInterface) {
+                    $this->onConnectionError("Failed: {$response->getMessage()}", 0, new ServerException($response->getMessage()));
+                }
+            }
+
+            $setName = new RawCommand('CLIENT', ['SETNAME', 'predis']);
+            $response = $this->executeCommand($setName);
+            $this->handleOnConnectResponse($response, $setName);
+
+            return;
+        }
+
+        $this->onConnectionError("Failed: {$error->getMessage()}", 0, new ServerException($error->getMessage()));
+    }
+
+    /**
+     * Handles stream-related exceptions.
+     *
+     * @param  RuntimeException                        $e
+     * @param  string|null                             $message
+     * @throws RuntimeException|CommunicationException
+     */
+    protected function onStreamError($e, ?string $message = null)
+    {
+        // Code = 1 represents issues related to read/write operation, connection broken.
+        if ($e->getCode() === 1) {
+            $this->onConnectionError($message);
+        } elseif ($e->getCode() === 2) {
+            // Operation has been timed out, connection not necessarily broken.
+            $this->onTimeoutError();
+        }
+
+        throw $e;
     }
 }

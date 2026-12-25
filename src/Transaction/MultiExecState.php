@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -22,6 +22,7 @@ class MultiExecState
     public const DISCARDED = 4;    // 0b00100
     public const CAS = 8;    // 0b01000
     public const WATCH = 16;   // 0b10000
+    public const ABORTED = 32;   // 0b100000
 
     private $flags;
 
@@ -158,5 +159,15 @@ class MultiExecState
     public function isDiscarded()
     {
         return $this->check(self::DISCARDED);
+    }
+
+    /**
+     * Returns the state of the ABORTED flag.
+     *
+     * @return bool
+     */
+    public function isAborted()
+    {
+        return $this->check(self::ABORTED);
     }
 }

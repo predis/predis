@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,23 +12,87 @@
 
 namespace Predis\Connection\Cluster;
 
+use Iterator;
 use PHPUnit\Framework\MockObject\MockObject;
 use Predis\Cluster;
 use Predis\Command;
 use Predis\Connection;
+use Predis\Connection\FactoryInterface;
+use Predis\Connection\Parameters;
+use Predis\Connection\Resource\StreamFactoryInterface;
+use Predis\Connection\StreamConnection;
 use Predis\Response;
+use Predis\Retry\Retry;
+use Predis\Retry\Strategy\ExponentialBackoff;
 use PredisTestCase;
+use Psr\Http\Message\StreamInterface;
+use RuntimeException;
 
 class RedisClusterTest extends PredisTestCase
 {
     /**
      * @group disconnected
+     * @dataProvider databaseParametersProvider
+     */
+    public function testInheritsDatabaseOnSeedAndDiscoveredConnections(array $parameters, $database, array $defaults = []): void
+    {
+        $factory = new Connection\Factory();
+        $factory->setDefaultParameters($defaults);
+        $seed = $factory->create($parameters);
+        $cluster = new RedisCluster($factory, new Parameters($defaults));
+        $cluster->add($seed);
+        $cluster->getSlotMap()->setSlots(0, 16383, '127.0.0.1:6380');
+
+        $discovered = $cluster->getConnectionBySlot(0);
+
+        // Evicting the seed must not lose the database for subsequent discoveries.
+        $cluster->remove($seed);
+        $cluster->remove($discovered);
+        $cluster->useClusterSlots(false);
+        $cluster->applyMovedResponse('0 127.0.0.1:6381');
+        $redirected = $cluster->getConnectionBySlot(0);
+
+        foreach ([$seed, $discovered, $redirected] as $connection) {
+            $this->assertSame($database, $connection->getParameters()->database);
+            $selects = array_values(array_filter($connection->getInitCommands(), static function ($command) {
+                return $command->getId() === 'SELECT';
+            }));
+
+            if ($database === null) {
+                $this->assertCount(0, $selects);
+            } else {
+                $this->assertCount(1, $selects);
+                $this->assertSame([$database], $selects[0]->getArguments());
+            }
+        }
+    }
+
+    public function databaseParametersProvider(): array
+    {
+        return [
+            'database' => [['database' => 3], 3],
+            'shared database' => [[], 3, ['database' => 3]],
+            'zero database' => [['database' => 0], 0],
+            'seed database overrides defaults' => [['database' => 3], 3, ['database' => 9]],
+            'seed zero overrides defaults' => [['database' => 0], 0, ['database' => 3]],
+            'seed null disables selection' => [['database' => null], null, ['database' => 3]],
+            'seed empty disables selection' => [['database' => ''], null, ['database' => 3]],
+        ];
+    }
+
+    public function clusterDatabaseProvider(): array
+    {
+        return [[null], [0], [3]];
+    }
+
+    /**
+     * @group disconnected
      */
     public function testAcceptsCustomConnectionFactory(): void
     {
-        /** @var Connection\FactoryInterface */
+        /** @var FactoryInterface */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
 
         $this->assertSame($factory, $cluster->getConnectionFactory());
     }
@@ -38,7 +102,7 @@ class RedisClusterTest extends PredisTestCase
      */
     public function testUsesRedisClusterStrategyByDefault(): void
     {
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $this->assertInstanceOf('Predis\Cluster\RedisStrategy', $cluster->getClusterStrategy());
     }
@@ -51,7 +115,7 @@ class RedisClusterTest extends PredisTestCase
         /** @var Cluster\StrategyInterface */
         $strategy = $this->getMockBuilder('Predis\Cluster\StrategyInterface')->getMock();
 
-        $cluster = new RedisCluster(new Connection\Factory(), $strategy);
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters(), $strategy);
 
         $this->assertSame($strategy, $cluster->getClusterStrategy());
     }
@@ -64,7 +128,7 @@ class RedisClusterTest extends PredisTestCase
         $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -83,7 +147,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6371');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -101,7 +165,7 @@ class RedisClusterTest extends PredisTestCase
         $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -120,7 +184,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6381');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -136,40 +200,40 @@ class RedisClusterTest extends PredisTestCase
     /**
      * @group disconnected
      */
-    public function testConnectPicksRandomConnection(): void
+    public function testConnectToEachNode(): void
     {
         $connect1 = false;
         $connect2 = false;
 
         $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection1
-            ->expects($this->any())
+            ->expects($this->once())
             ->method('connect')
-            ->willReturnCallback(function () use (&$connect1) {
+            ->willReturnCallback(static function () use (&$connect1) {
                 $connect1 = true;
             });
         $connection1
             ->expects($this->any())
             ->method('isConnected')
-            ->willReturnCallback(function () use (&$connect1) {
+            ->willReturnCallback(static function () use (&$connect1) {
                 return $connect1;
             });
 
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
         $connection2
-            ->expects($this->any())
+            ->expects($this->once())
             ->method('connect')
-            ->willReturnCallback(function () use (&$connect2) {
+            ->willReturnCallback(static function () use (&$connect2) {
                 $connect2 = true;
             });
         $connection2
             ->expects($this->any())
             ->method('isConnected')
-            ->willReturnCallback(function () use (&$connect2) {
+            ->willReturnCallback(static function () use (&$connect2) {
                 return $connect2;
             });
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -177,14 +241,8 @@ class RedisClusterTest extends PredisTestCase
         $cluster->connect();
 
         $this->assertTrue($cluster->isConnected());
-
-        if ($connect1) {
-            $this->assertTrue($connect1);
-            $this->assertFalse($connect2);
-        } else {
-            $this->assertFalse($connect1);
-            $this->assertTrue($connect2);
-        }
+        $this->assertTrue($connect1);
+        $this->assertTrue($connect2);
     }
 
     /**
@@ -202,7 +260,7 @@ class RedisClusterTest extends PredisTestCase
             ->expects($this->once())
             ->method('disconnect');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -227,7 +285,7 @@ class RedisClusterTest extends PredisTestCase
             ->method('isConnected')
             ->willReturn(true);
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -252,7 +310,7 @@ class RedisClusterTest extends PredisTestCase
             ->method('isConnected')
             ->willReturn(false);
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -270,7 +328,7 @@ class RedisClusterTest extends PredisTestCase
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6383?slots=10923-16383');
         $connection4 = $this->getMockConnection('tcp://127.0.0.1:6384');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -320,12 +378,18 @@ class RedisClusterTest extends PredisTestCase
                     [
                         'host' => '127.0.0.1',
                         'port' => '6383',
+                        'database' => null,
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ],
                 [
                     [
                         'host' => '127.0.0.1',
                         'port' => '6384',
+                        'database' => null,
+                        'scheme' => 'tcp',
+                        'protocol' => 2,
                     ],
                 ]
             )
@@ -335,10 +399,10 @@ class RedisClusterTest extends PredisTestCase
             );
 
         // TODO: I'm not sure about mocking a protected method, but it'll do for now
-        /** @var Connection\Cluster\RedisCluster|MockObject */
+        /** @var RedisCluster|MockObject */
         $cluster = $this->getMockBuilder('Predis\Connection\Cluster\RedisCluster')
             ->onlyMethods(['getRandomConnection'])
-            ->setConstructorArgs([$factory])
+            ->setConstructorArgs([$factory, new Parameters()])
             ->getMock();
         $cluster
             ->expects($this->once())
@@ -367,7 +431,7 @@ class RedisClusterTest extends PredisTestCase
         $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
 
@@ -389,7 +453,7 @@ class RedisClusterTest extends PredisTestCase
         $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -419,7 +483,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380?slots=5461-10922');
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=10923-16383');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -449,7 +513,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380?slots=5461-5499,5600-10922');
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=10923-10999,11001-16383');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -483,7 +547,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6381');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -508,7 +572,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6381');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -548,7 +612,7 @@ class RedisClusterTest extends PredisTestCase
             ->expects($this->never())
             ->method('writeRequest');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -575,7 +639,7 @@ class RedisClusterTest extends PredisTestCase
             ->method('readResponse')
             ->with($command);
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -637,7 +701,7 @@ class RedisClusterTest extends PredisTestCase
                 'value:5001'
             );
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->once())
@@ -645,10 +709,13 @@ class RedisClusterTest extends PredisTestCase
             ->with([
                 'host' => '127.0.0.1',
                 'port' => '9381',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
             ])
             ->willReturn($connection4);
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -711,14 +778,17 @@ class RedisClusterTest extends PredisTestCase
             ->with([
                 'host' => '127.0.0.1',
                 'port' => '9381',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
             ])
             ->willReturn($connection4);
 
         // TODO: I'm not sure about mocking a protected method, but it'll do for now
-        /** @var Connection\Cluster\RedisCluster|MockObject */
+        /** @var RedisCluster|MockObject */
         $cluster = $this->getMockBuilder('Predis\Connection\Cluster\RedisCluster')
             ->onlyMethods(['getRandomConnection'])
-            ->setConstructorArgs([$factory])
+            ->setConstructorArgs([$factory, new Parameters()])
             ->getMock();
         $cluster
             ->expects($this->never())
@@ -737,6 +807,45 @@ class RedisClusterTest extends PredisTestCase
 
     /**
      * @group disconnected
+     */
+    public function testRetriesExecutingCommandOnReadonlyServerExceptionDoesNotUpdateSlotMap(): void
+    {
+        $serverException = new Response\ServerException('READONLY You can\'t write against a read only replica.');
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=0-5460');
+        $connection1
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->with($this->isRedisCommand($command))
+            ->willThrowException($serverException);
+
+        $connection1
+            ->expects($this->never())
+            ->method('disconnect');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->never())
+            ->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(true);
+        $cluster->setRetryInterval(0);
+        $cluster->setRetryLimit(1);
+
+        $cluster->add($connection1);
+        $cluster->getSlotMap()->setSlots(0, 5460, '127.0.0.1:6381');
+
+        $this->expectException('Predis\Response\ServerException');
+        $this->expectExceptionMessage('READONLY You can\'t write against a read only replica.');
+
+        $cluster->executeCommand($command);
+    }
+
+    /**
+     * @group disconnected
      * @group slow
      */
     public function testThrowsClientExceptionWhenExecutingCommandWithEmptyPool(): void
@@ -744,13 +853,13 @@ class RedisClusterTest extends PredisTestCase
         $this->expectException('Predis\ClientException');
         $this->expectExceptionMessage('No connections available in the pool');
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->never())
             ->method('create');
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
 
         $cluster->executeCommand(
             Command\RawCommand::create('get', 'node:1001')
@@ -762,13 +871,13 @@ class RedisClusterTest extends PredisTestCase
      */
     public function testAskSlotMapReturnEmptyArrayOnEmptyConnectionsPool(): void
     {
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->never())
             ->method('create');
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
         $cluster->askSlotMap();
 
         $this->assertCount(0, $cluster->getSlotMap());
@@ -822,10 +931,10 @@ class RedisClusterTest extends PredisTestCase
             ->method('create');
 
         // TODO: I'm not sure about mocking a protected method, but it'll do for now
-        /** @var Connection\Cluster\RedisCluster|MockObject */
+        /** @var RedisCluster|MockObject */
         $cluster = $this->getMockBuilder('Predis\Connection\Cluster\RedisCluster')
             ->onlyMethods(['getRandomConnection'])
-            ->setConstructorArgs([$factory])
+            ->setConstructorArgs([$factory, new Parameters()])
             ->getMock();
         $cluster
             ->expects($this->exactly(3))
@@ -839,6 +948,114 @@ class RedisClusterTest extends PredisTestCase
         $cluster->askSlotMap();
 
         $this->assertCount(16384, $cluster->getSlotMap());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testAskSlotMapRetriesOnDifferentNodeOnStreamInitFailure(): void
+    {
+        $slotsmap = [
+            [0, 5460, ['127.0.0.1', 9381], []],
+            [5461, 10922, ['127.0.0.1', 6382], []],
+            [10923, 16383, ['127.0.0.1', 6383], []],
+        ];
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=0-5460');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand(
+                'CLUSTER', ['SLOTS']
+            ))
+            ->willThrowException(
+                new Connection\Resource\Exception\StreamInitException('Operation timed out [tcp://127.0.0.1:6381]')
+            );
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6382?slots=5461-10922');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand(
+                'CLUSTER', ['SLOTS']
+            ))
+            ->willThrowException(
+                new Connection\Resource\Exception\StreamInitException('Operation timed out [tcp://127.0.0.1:6382]')
+            );
+
+        $connection3 = $this->getMockConnection('tcp://127.0.0.1:6383?slots=10923-16383');
+        $connection3
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand(
+                'CLUSTER', ['SLOTS']
+            ))
+            ->willReturn($slotsmap);
+
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->never())
+            ->method('create');
+
+        /** @var RedisCluster|MockObject */
+        $cluster = $this->getMockBuilder('Predis\Connection\Cluster\RedisCluster')
+            ->onlyMethods(['getRandomConnection'])
+            ->setConstructorArgs([$factory, new Parameters()])
+            ->getMock();
+        $cluster
+            ->expects($this->exactly(3))
+            ->method('getRandomConnection')
+            ->willReturnOnConsecutiveCalls($connection1, $connection2, $connection3);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->add($connection3);
+
+        $cluster->askSlotMap();
+
+        $this->assertCount(16384, $cluster->getSlotMap());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testAskSlotMapSurfacesOriginalExceptionWhenPoolIsExhausted(): void
+    {
+        // The fail callback evicts the node being queried, since a StreamInitException
+        // carries no connection, then finds the pool empty and re-throws the original
+        // exception rather than a ClientException.
+        $this->expectException('Predis\Connection\Resource\Exception\StreamInitException');
+        $this->expectExceptionMessage('Error while switching to encrypted communication');
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=0-5460');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand(
+                'CLUSTER', ['SLOTS']
+            ))
+            ->willThrowException(
+                new Connection\Resource\Exception\StreamInitException('Error while switching to encrypted communication')
+            );
+
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->never())
+            ->method('create');
+
+        /** @var RedisCluster|MockObject */
+        $cluster = $this->getMockBuilder('Predis\Connection\Cluster\RedisCluster')
+            ->onlyMethods(['getRandomConnection'])
+            ->setConstructorArgs([$factory, new Parameters()])
+            ->getMock();
+        $cluster
+            ->expects($this->exactly(2))
+            ->method('getRandomConnection')
+            ->willReturnOnConsecutiveCalls($connection1, null);
+
+        $cluster->add($connection1);
+
+        $cluster->askSlotMap();
     }
 
     /**
@@ -888,10 +1105,10 @@ class RedisClusterTest extends PredisTestCase
             ->method('create');
 
         // TODO: I'm not sure about mocking a protected method, but it'll do for now
-        /** @var Connection\Cluster\RedisCluster|MockObject */
+        /** @var RedisCluster|MockObject */
         $cluster = $this->getMockBuilder('Predis\Connection\Cluster\RedisCluster')
             ->onlyMethods(['getRandomConnection'])
-            ->setConstructorArgs([$factory])
+            ->setConstructorArgs([$factory, new Parameters()])
             ->getMock();
         $cluster
             ->expects($this->exactly(2))
@@ -917,7 +1134,7 @@ class RedisClusterTest extends PredisTestCase
         $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -962,13 +1179,13 @@ class RedisClusterTest extends PredisTestCase
                 'foobar'
             );
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->never())
             ->method('create');
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -981,14 +1198,15 @@ class RedisClusterTest extends PredisTestCase
 
     /**
      * @group disconnected
+     * @dataProvider clusterDatabaseProvider
      */
-    public function testAskResponseWithConnectionNotInPool(): void
+    public function testAskResponseWithConnectionNotInPool(?int $database): void
     {
         $askResponse = new Response\Error('ASK 1970 127.0.0.1:6381');
 
         $command = $this->getCommandFactory()->create('get', ['node:1001']);
 
-        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1 = $this->getMockConnection(['database' => $database]);
         $connection1
             ->expects($this->exactly(2))
             ->method('executeCommand')
@@ -1013,7 +1231,7 @@ class RedisClusterTest extends PredisTestCase
                 'foobar'
             );
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->once())
@@ -1021,10 +1239,13 @@ class RedisClusterTest extends PredisTestCase
             ->with([
                 'host' => '127.0.0.1',
                 'port' => '6381',
+                'database' => $database,
+                'scheme' => 'tcp',
+                'protocol' => 2,
             ])
             ->willReturn($connection3);
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -1033,6 +1254,142 @@ class RedisClusterTest extends PredisTestCase
         $this->assertSame('foobar', $cluster->executeCommand($command));
         $this->assertSame('foobar', $cluster->executeCommand($command));
         $this->assertCount(2, $cluster);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testExecuteCommandOnSlotOwnerReturnsAskResponse(): void
+    {
+        $askResponse = new Response\Error('ASK 1970 127.0.0.1:6380');
+
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn($askResponse);
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('ASKING')],
+                [$this->isRedisCommand($command)]
+            )
+            ->willReturnOnConsecutiveCalls(
+                new Response\Status('OK'),
+                'foobar'
+            );
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        $this->assertSame($askResponse, $cluster->executeCommandOnSlotOwner($command));
+        $this->assertSame($connection1, $cluster->getConnectionByCommand($command));
+
+        // executeCommand() keeps following -ASK responses.
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testExecuteCommandOnSlotOwnerFollowsMovedResponseButNotAsk(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn(new Response\Error('MOVED 1970 127.0.0.1:6380'));
+
+        $askResponse = new Response\Error('ASK 1970 127.0.0.1:6381');
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn($askResponse);
+
+        $connection3 = $this->getMockConnection('tcp://127.0.0.1:6381');
+        $connection3->expects($this->never())->method('executeCommand');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->add($connection3);
+
+        $this->assertSame($askResponse, $cluster->executeCommandOnSlotOwner($command));
+        $this->assertSame($connection2, $cluster->getConnectionByCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testExecuteCommandFollowsAskResponseAfterExecuteCommandOnSlotOwnerFailed(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $exception = new RuntimeException('Unexpected failure');
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException($exception),
+                new Response\Error('ASK 1970 127.0.0.1:6380')
+            );
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand('ASKING')],
+                [$this->isRedisCommand($command)]
+            )
+            ->willReturnOnConsecutiveCalls(
+                new Response\Status('OK'),
+                'foobar'
+            );
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        try {
+            $cluster->executeCommandOnSlotOwner($command);
+            $this->fail('Expected the failure to be rethrown.');
+        } catch (RuntimeException $caught) {
+            $this->assertSame($exception, $caught);
+        }
+
+        $this->assertSame('foobar', $cluster->executeCommand($command));
     }
 
     /**
@@ -1058,11 +1415,11 @@ class RedisClusterTest extends PredisTestCase
             ->with($command)
             ->willReturnOnConsecutiveCalls('foobar', 'foobar');
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory->expects($this->never())->method('create');
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -1075,14 +1432,15 @@ class RedisClusterTest extends PredisTestCase
 
     /**
      * @group disconnected
+     * @dataProvider clusterDatabaseProvider
      */
-    public function testMovedResponseWithConnectionNotInPool(): void
+    public function testMovedResponseWithConnectionNotInPool(?int $database): void
     {
         $movedResponse = new Response\Error('MOVED 1970 127.0.0.1:6381');
 
         $command = $this->getCommandFactory()->create('get', ['node:1001']);
 
-        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1 = $this->getMockConnection(['database' => $database]);
         $connection1
             ->expects($this->once())
             ->method('executeCommand')
@@ -1101,7 +1459,7 @@ class RedisClusterTest extends PredisTestCase
             ->with($command)
             ->willReturnOnConsecutiveCalls('foobar', 'foobar');
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->once())
@@ -1109,10 +1467,13 @@ class RedisClusterTest extends PredisTestCase
             ->with([
                 'host' => '127.0.0.1',
                 'port' => '6381',
+                'database' => $database,
+                'scheme' => 'tcp',
+                'protocol' => 2,
             ])
             ->willReturn($connection3);
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -1126,7 +1487,102 @@ class RedisClusterTest extends PredisTestCase
     /**
      * @group disconnected
      */
-    public function testParseIPv6AddresseAndPortPairInRedirectionPayload(): void
+    public function testMovedResponseWithConnectionNotInPoolDoesNotReuseUnixSchemeOfKnownNodes(): void
+    {
+        $movedResponse = new Response\Error('MOVED 1970 127.0.0.1:6380');
+
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('unix:///tmp/redis.sock?password=secret&alias=seed');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn($movedResponse);
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn('foobar');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6380',
+                'database' => null,
+                'password' => 'secret',
+                'protocol' => 2,
+            ])
+            ->willReturn($connection2);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testMovedResponseWithConnectionNotInPoolReusesParametersOfKnownNodes(): void
+    {
+        $movedResponse = new Response\Error('MOVED 1970 127.0.0.1:6380');
+
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('rediss://127.0.0.1:6379?username=user&password=secret&ssl[verify_peer]=0&alias=seed');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn($movedResponse);
+
+        $connection2 = $this->getMockConnection('rediss://127.0.0.1:6380');
+        $connection2
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturnOnConsecutiveCalls('foobar', 'foobar');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'scheme' => 'rediss',
+                'host' => '127.0.0.1',
+                'port' => '6380',
+                'database' => null,
+                'protocol' => 2,
+                'username' => 'user',
+                'password' => 'secret',
+                'ssl' => ['verify_peer' => '0'],
+            ])
+            ->willReturn($connection2);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+        $this->assertCount(2, $cluster);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testParseIPv6AddressAndPortPairInRedirectionPayload(): void
     {
         $movedResponse = new Response\Error('MOVED 1970 2001:db8:0:f101::2:6379');
 
@@ -1146,7 +1602,7 @@ class RedisClusterTest extends PredisTestCase
             ->with($command)
             ->willReturn('foobar');
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->once())
@@ -1154,10 +1610,13 @@ class RedisClusterTest extends PredisTestCase
             ->with([
                 'host' => '2001:db8:0:f101::2',
                 'port' => '6379',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
             ])
             ->willReturn($connection2);
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
         $cluster->useClusterSlots(false);
 
         $cluster->add($connection1);
@@ -1198,10 +1657,10 @@ class RedisClusterTest extends PredisTestCase
             ))
             ->willReturn($response);
 
-        /** @var Connection\FactoryInterface */
+        /** @var FactoryInterface */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
 
         $cluster->add($connection1);
 
@@ -1212,11 +1671,12 @@ class RedisClusterTest extends PredisTestCase
 
     /**
      * @group disconnected
+     * @dataProvider onMovedResponsesDataProvider
      */
-    public function testAskSlotMapToRedisClusterOnMovedResponseByDefault(): void
+    public function testAskSlotMapToRedisClusterOnMovedResponseByDefault(string $movedErrorMessage): void
     {
         $cmdGET = Command\RawCommand::create('GET', 'node:1001');
-        $rspMOVED = new Response\Error('MOVED 1970 127.0.0.1:6380');
+        $rspMOVED = new Response\Error($movedErrorMessage);
         $rspSlotsArray = [
             [0,  8191, ['127.0.0.1', 6379]],
             [8192, 16383, ['127.0.0.1', 6380]],
@@ -1242,7 +1702,7 @@ class RedisClusterTest extends PredisTestCase
                 'foobar'
             );
 
-        /** @var Connection\FactoryInterface|MockObject */
+        /** @var FactoryInterface|MockObject */
         $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
         $factory
             ->expects($this->once())
@@ -1250,15 +1710,497 @@ class RedisClusterTest extends PredisTestCase
             ->with([
                 'host' => '127.0.0.1',
                 'port' => '6380',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
             ])
             ->willReturn($connection2);
 
-        $cluster = new RedisCluster($factory);
+        $cluster = new RedisCluster($factory, new Parameters());
 
         $cluster->add($connection1);
 
         $this->assertSame('foobar', $cluster->executeCommand($cmdGET));
         $this->assertCount(2, $cluster);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testApplyMovedResponseAssociatesSlotWithoutExecutingCommands(): void
+    {
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6380',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
+            ])
+            ->willReturn($connection2);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+
+        $this->assertSame($connection1, $cluster->getConnectionBySlot(1970));
+
+        $cluster->applyMovedResponse('1970 127.0.0.1:6380');
+
+        $this->assertSame($connection2, $cluster->getConnectionBySlot(1970));
+        $this->assertCount(2, $cluster);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testApplyMovedResponseAsksSlotMapToTargetNodeByDefault(): void
+    {
+        $rspSlotsArray = [
+            [0,  8191, ['127.0.0.1', 6379]],
+            [8192, 16383, ['127.0.0.1', 6380]],
+        ];
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('CLUSTER', ['SLOTS']))
+            ->willReturn($rspSlotsArray);
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6380',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
+            ])
+            ->willReturn($connection2);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+
+        $cluster->add($connection1);
+
+        $this->assertSame($connection1, $cluster->getConnectionBySlot(8192));
+
+        $cluster->applyMovedResponse('8192 127.0.0.1:6380 (relay exception details)');
+
+        $this->assertSame($connection2, $cluster->getConnectionBySlot(8192));
+        $this->assertSame($connection2, $cluster->getConnectionBySlot(16383));
+        $this->assertSame($connection1, $cluster->getConnectionBySlot(0));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testApplyNodeFailureEvictsTheNodeAndFetchesNewSlotsMap(): void
+    {
+        $slotsmap = [
+            [0, 5460, ['127.0.0.1', 9381], []],
+            [5461, 10922, ['127.0.0.1', 6382], []],
+            [10923, 16383, ['127.0.0.1', 6383], []],
+        ];
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=0-5460');
+        $connection1
+            ->expects($this->once())
+            ->method('disconnect');
+        $connection1
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6382?slots=5461-10922');
+        $connection2
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('CLUSTER', ['SLOTS']))
+            ->willReturn($slotsmap);
+
+        $connection3 = $this->getMockConnection('tcp://127.0.0.1:6383?slots=10923-16383');
+        $connection3
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('CLUSTER', ['SLOTS']))
+            ->willReturn($slotsmap);
+
+        $connection4 = $this->getMockConnection('tcp://127.0.0.1:9381');
+        $connection4
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '9381',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
+            ])
+            ->willReturn($connection4);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->add($connection3);
+
+        $this->assertSame($connection1, $cluster->getConnectionBySlot(1000));
+
+        $cluster->applyNodeFailure($connection1);
+
+        $this->assertNull($cluster->getConnectionById('127.0.0.1:6381'));
+        $this->assertSame($connection4, $cluster->getConnectionBySlot(1000));
+        $this->assertSame($connection2, $cluster->getConnectionBySlot(6000));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testApplyNodeFailureDoesNotAskSlotMapWhenDisabled(): void
+    {
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=0-5460');
+        $connection1
+            ->expects($this->once())
+            ->method('disconnect');
+        $connection1
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6382?slots=5461-16383');
+        $connection2
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->never())
+            ->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        $this->assertSame($connection1, $cluster->getConnectionBySlot(1000));
+
+        $cluster->applyNodeFailure($connection1);
+
+        $this->assertCount(1, $cluster);
+        $this->assertSame($connection2, $cluster->getConnectionBySlot(1000));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testApplyReadOnlyResponseDisconnectsTheNodeAndFetchesNewSlotsMap(): void
+    {
+        $slotsmap = [
+            [0, 8191, ['127.0.0.1', 6382], []],
+            [8192, 16383, ['127.0.0.1', 6381], []],
+        ];
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=0-8191');
+        $connection1
+            ->expects($this->once())
+            ->method('disconnect');
+        $connection1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('CLUSTER', ['SLOTS']))
+            ->willReturn($slotsmap);
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6382?slots=8192-16383');
+        $connection2
+            ->expects($this->never())
+            ->method('disconnect');
+        $connection2
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('CLUSTER', ['SLOTS']))
+            ->willReturn($slotsmap);
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->never())
+            ->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        $cluster->applyReadOnlyResponse($connection1);
+
+        $this->assertCount(2, $cluster);
+        $this->assertSame($connection2, $cluster->getConnectionBySlot(1000));
+        $this->assertSame($connection1, $cluster->getConnectionBySlot(9000));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testApplyReadOnlyResponseDoesNothingWhenSlotMapIsNotAsked(): void
+    {
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=0-16383');
+        $connection1
+            ->expects($this->never())
+            ->method('disconnect');
+        $connection1
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+
+        $cluster->applyReadOnlyResponse($connection1);
+
+        $this->assertSame($connection1, $cluster->getConnectionBySlot(1000));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testMovedResponsesBetweenTwoNodesAreRetriedUpToRetryLimit(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $slot = (new Cluster\RedisStrategy())->getSlot($command);
+        $calls = ['6379' => 0, '6380' => 0];
+
+        $pingPong = function (string $port, string $target) use (&$calls, $slot) {
+            return function () use (&$calls, $port, $target, $slot) {
+                if (++$calls[$port] > 50) {
+                    throw new RuntimeException('Redirections are not limited.');
+                }
+
+                return new Response\Error("MOVED $slot 127.0.0.1:$target");
+            };
+        };
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379');
+        $connection1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturnCallback($pingPong('6379', '6380'));
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturnCallback($pingPong('6380', '6379'));
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+        $cluster->setRetryLimit(3);
+        $cluster->setRetryInterval(0);
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+
+        foreach ([1, 2] as $attempt) {
+            $calls = ['6379' => 0, '6380' => 0];
+
+            try {
+                $cluster->executeCommand($command);
+                $this->fail('Expected a ServerException.');
+            } catch (Response\ServerException $exception) {
+                $this->assertStringStartsWith("MOVED $slot 127.0.0.1:", $exception->getMessage());
+            }
+
+            $this->assertSame(4, array_sum($calls));
+            $this->assertSame(2, $calls['6379']);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadonlyResponseIsReturnedWhenClusterSlotsAreDisabled(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $error = new Response\Error("READONLY You can't write against a read only replica.");
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($command)
+            ->willReturn($error);
+        $connection1
+            ->expects($this->never())
+            ->method('disconnect');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->useClusterSlots(false);
+
+        $cluster->add($connection1);
+
+        $this->assertSame($error, $cluster->executeCommand($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadonlyResponsesAreRetriedUpToRetryLimit(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+        $commandCalls = 0;
+        $slotsCalls = 0;
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
+        $connection1
+            ->expects($this->any())
+            ->method('executeCommand')
+            ->willReturnCallback(function (Command\CommandInterface $executed) use (&$commandCalls, &$slotsCalls) {
+                if ($executed->getId() === 'CLUSTER') {
+                    ++$slotsCalls;
+
+                    return [[0, 16383, ['127.0.0.1', 6379]]];
+                }
+
+                if (++$commandCalls > 50) {
+                    throw new RuntimeException('Redirections are not limited.');
+                }
+
+                return new Response\Error("READONLY You can't write against a read only replica.");
+            });
+        $connection1
+            ->expects($this->exactly(5))
+            ->method('disconnect');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory->expects($this->never())->method('create');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->setRetryInterval(0);
+        $cluster->add($connection1);
+
+        // Giving up does not disconnect or refresh the slots map once more.
+        try {
+            $cluster->executeCommand($command);
+            $this->fail('Expected a ServerException.');
+        } catch (Response\ServerException $exception) {
+            $this->assertStringStartsWith('READONLY', $exception->getMessage());
+        }
+
+        $this->assertSame(6, $commandCalls);
+        $this->assertSame(5, $slotsCalls);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReadonlyResponseRetriesCommandOnNewPrimaryFromRefreshedSlotsMap(): void
+    {
+        $command = $this->getCommandFactory()->create('get', ['node:1001']);
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
+        $connection1
+            ->expects($this->once())
+            ->method('disconnect');
+        $connection1
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->withConsecutive(
+                [$this->isRedisCommand($command)],
+                [$this->isRedisCommand('CLUSTER', ['SLOTS'])]
+            )
+            ->willReturnOnConsecutiveCalls(
+                new Response\Error("READONLY You can't write against a read only replica."),
+                [[0, 16383, ['127.0.0.1', 6380]]]
+            );
+
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380');
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand($command))
+            ->willReturn('foobar');
+
+        /** @var FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->with([
+                'host' => '127.0.0.1',
+                'port' => '6380',
+                'database' => null,
+                'scheme' => 'tcp',
+                'protocol' => 2,
+            ])
+            ->willReturn($connection2);
+
+        $cluster = new RedisCluster($factory, new Parameters());
+
+        $cluster->add($connection1);
+
+        // Populate the slot to connection cache with the stale node.
+        $this->assertSame($connection1, $cluster->getConnectionByCommand($command));
+
+        $this->assertSame('foobar', $cluster->executeCommand($command));
+        $this->assertSame($connection2, $cluster->getConnectionByCommand($command));
+    }
+
+    /**
+     * @return Iterator<string, array{movedErrorMessage: string}>
+     */
+    public function onMovedResponsesDataProvider(): Iterator
+    {
+        yield 'MOVED 1970 127.0.0.1:6380' => [
+            'movedErrorMessage' => 'MOVED 1970 127.0.0.1:6380',
+        ];
+
+        yield 'MOVED 1970 127.0.0.1:6380 (relay exception details)' => [
+            'movedErrorMessage' => 'MOVED 1970 127.0.0.1:6380 (relay exception details)',
+        ];
     }
 
     /**
@@ -1271,7 +2213,7 @@ class RedisClusterTest extends PredisTestCase
 
         $ping = $this->getCommandFactory()->create('ping');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($this->getMockConnection('tcp://127.0.0.1:6379'));
 
@@ -1288,7 +2230,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2 = $this->getMockConnection('tcp://127.0.0.1:6380?slots=5461-10922');
         $connection3 = $this->getMockConnection('tcp://127.0.0.1:6381?slots=10923-16383');
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
 
         $cluster->add($connection1);
         $cluster->add($connection2);
@@ -1321,7 +2263,7 @@ class RedisClusterTest extends PredisTestCase
                         $clusterDownError,
                         'foobar'));
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
         $cluster->useClusterSlots(false);
         $cluster->setRetryLimit(2);
         $cluster->add($connection1);
@@ -1353,12 +2295,65 @@ class RedisClusterTest extends PredisTestCase
                         $clusterDownError
                     ));
 
-        $cluster = new RedisCluster(new Connection\Factory());
+        $cluster = new RedisCluster(new Connection\Factory(), new Parameters());
         $cluster->useClusterSlots(false);
         $cluster->setRetryLimit(2);
         $cluster->add($connection1);
 
         $cluster->executeCommand($command);
+    }
+
+    /**
+     * @medium
+     * @group disconnected
+     * @group slow
+     */
+    public function testRetryCommandFailureOnCustomRetryConfiguration()
+    {
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
+        ]);
+
+        $mockStream
+            ->expects($this->exactly(4))
+            ->method('close')
+            ->withAnyParameters();
+
+        $mockStream
+            ->expects($this->exactly(4))
+            ->method('write')
+            ->withAnyParameters()
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                1000,
+                1000
+            );
+
+        $mockStream
+            ->expects($this->once())
+            ->method('read')
+            ->withAnyParameters()
+            ->willReturn("+OK\r\n");
+
+        $mockStreamFactory
+            ->expects($this->exactly(4))
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn($mockStream);
+
+        $connection = new StreamConnection($parameters, $mockStreamFactory);
+        $cluster = new RedisCluster(new Connection\Factory(), $parameters);
+        $cluster->useClusterSlots(false);
+        $cluster->add($connection);
+
+        $this->assertEquals(
+            'OK',
+            $cluster->executeCommand(Command\RawCommand::create('SET', 1001))
+        );
     }
 
     /**
@@ -1411,10 +2406,10 @@ class RedisClusterTest extends PredisTestCase
             ->method('create');
 
         // TODO: I'm not sure about mocking a protected method, but it'll do for now
-        /** @var Connection\Cluster\RedisCluster|MockObject */
+        /** @var RedisCluster|MockObject */
         $cluster = $this->getMockBuilder('Predis\Connection\Cluster\RedisCluster')
             ->onlyMethods(['getRandomConnection'])
-            ->setConstructorArgs([$factory])
+            ->setConstructorArgs([$factory, new Parameters()])
             ->getMock();
         $cluster
             ->expects($this->exactly(3))
@@ -1438,5 +2433,208 @@ class RedisClusterTest extends PredisTestCase
         $this->AssertEqualsWithDelta($expectedTime, $totalTime, 1, 'Unexpected execution time');
 
         $this->assertCount(16384, $cluster->getSlotMap());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testGetParameters(): void
+    {
+        $connection = $this->getMockConnection('tcp://127.0.0.1:7001?protocol=3');
+        $factory = $this->getMockBuilder('Predis\Connection\FactoryInterface')->getMock();
+
+        $expectedParameters = new Parameters([
+            'scheme' => 'tcp',
+            'host' => '127.0.0.1',
+            'port' => 7001,
+            'protocol' => '3',
+        ]);
+
+        $cluster = new RedisCluster($factory, $expectedParameters);
+
+        $this->assertEquals($expectedParameters, $cluster->getParameters());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testExecuteCommandOnEachNode(): void
+    {
+        $mockCommand = $this->getMockBuilder(Command\CommandInterface::class)->getMock();
+        $factory = $this->getMockBuilder(FactoryInterface::class)->getMock();
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:7001');
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:7002');
+        $connection3 = $this->getMockConnection('tcp://127.0.0.1:7003');
+
+        $connection1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($mockCommand)
+            ->willReturn('response1');
+
+        $connection2
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($mockCommand)
+            ->willReturn('response2');
+
+        $connection3
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($mockCommand)
+            ->willReturn('response3');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->add($connection3);
+
+        $this->assertEquals(['response1', 'response2', 'response3'], $cluster->executeCommandOnEachNode($mockCommand));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testCreatesRelayConnectionsCluster(): void
+    {
+        $factory = $this->getMockBuilder(Connection\RelayFactory::class)->getMock();
+        $expectedConnection = $this
+            ->getMockBuilder(Connection\RelayConnection::class)
+            ->disableOriginalConstructor()
+            ->getMock();
+        $parameters = new Parameters([
+            'scheme' => 'tcp',
+            'host' => '127.0.0.1',
+            'port' => 7001,
+            'protocol' => '3',
+        ]);
+        $expectedConnection
+            ->method('getParameters')
+            ->willReturn($parameters);
+
+        $cluster = new RedisCluster($factory, $parameters);
+
+        $cluster->add($expectedConnection);
+
+        $this->assertInstanceOf(Connection\RelayConnection::class, $cluster->getConnectionBySlot(9999));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testWrite(): void
+    {
+        $command1 = new Command\Redis\GET();
+        $command1->setArguments(['arg1']);
+
+        $command2 = new Command\Redis\GET();
+        $command2->setArguments(['arg2']);
+
+        $command3 = new Command\Redis\GET();
+        $command3->setArguments(['arg3']);
+
+        $factory = $this->getMockBuilder(FactoryInterface::class)->getMock();
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:7001');
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:7002');
+        $connection3 = $this->getMockConnection('tcp://127.0.0.1:7003');
+
+        $connection1
+            ->expects($this->once())
+            ->method('write')
+            ->with($command3->serializeCommand());
+
+        $connection2
+            ->expects($this->once())
+            ->method('write')
+            ->with($command2->serializeCommand());
+
+        $connection3
+            ->expects($this->once())
+            ->method('write')
+            ->with($command1->serializeCommand());
+
+        $cluster = new RedisCluster($factory, new Parameters());
+
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->add($connection3);
+
+        $cluster->write($command1->serializeCommand() . $command2->serializeCommand() . $command3->serializeCommand());
+    }
+
+    /**
+     * Regression guard for GHSA-w6f5-v2h6-g786 (CWE-93): a CRLF embedded in a
+     * bulk string's own value must not be mistaken for a command boundary
+     * (splitting one command into a smuggled extra command), and must not
+     * corrupt the argument list used to pick the target node.
+     *
+     * @group disconnected
+     */
+    public function testWriteHandlesCRLFEmbeddedInBulkStringValue(): void
+    {
+        $command = new Command\Redis\SET();
+        $command->setArguments(['victim-key', "PAD\r\n*1\r\n\$7\r\nFLUSHDB"]);
+
+        $factory = $this->getMockBuilder(FactoryInterface::class)->getMock();
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:7001');
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:7002');
+        $connection3 = $this->getMockConnection('tcp://127.0.0.1:7003');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->add($connection3);
+
+        $expectedConnection = $cluster->getConnectionByCommand($command);
+
+        foreach ([$connection1, $connection2, $connection3] as $connection) {
+            if ($connection === $expectedConnection) {
+                $connection->expects($this->once())->method('write')->with($command->serializeCommand());
+            } else {
+                $connection->expects($this->never())->method('write');
+            }
+        }
+
+        $cluster->write($command->serializeCommand());
+    }
+
+    /**
+     * Regression guard for GHSA-w6f5-v2h6-g786 (CWE-93): a CRLF embedded in a
+     * bulk string KEY must not corrupt the argument list used to pick the
+     * target node, which would silently route the command to the wrong node.
+     *
+     * @group disconnected
+     */
+    public function testWriteHandlesCRLFEmbeddedInBulkStringKey(): void
+    {
+        $command = new Command\Redis\SET();
+        $command->setArguments(["victim\r\n*1\r\n\$4\r\nEVIL", 'somevalue']);
+
+        $factory = $this->getMockBuilder(FactoryInterface::class)->getMock();
+
+        $connection1 = $this->getMockConnection('tcp://127.0.0.1:7001');
+        $connection2 = $this->getMockConnection('tcp://127.0.0.1:7002');
+        $connection3 = $this->getMockConnection('tcp://127.0.0.1:7003');
+
+        $cluster = new RedisCluster($factory, new Parameters());
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->add($connection3);
+
+        $expectedConnection = $cluster->getConnectionByCommand($command);
+
+        foreach ([$connection1, $connection2, $connection3] as $connection) {
+            if ($connection === $expectedConnection) {
+                $connection->expects($this->once())->method('write')->with($command->serializeCommand());
+            } else {
+                $connection->expects($this->never())->method('write');
+            }
+        }
+
+        $cluster->write($command->serializeCommand());
     }
 }

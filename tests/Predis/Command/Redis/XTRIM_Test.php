@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -84,6 +84,18 @@ class XTRIM_Test extends PredisCommandTestCase
                 ['stream', 'MINID', '0-1'],
                 ['stream', 'MINID', '0-1'],
             ],
+            [
+                ['stream', 'MINID', '0-1', ['trimming' => 'KEEPREF']],
+                ['stream', 'MINID', '0-1', 'KEEPREF'],
+            ],
+            [
+                ['stream', 'MINID', '0-1', ['limit' => 10, 'trimming' => 'KEEPREF']],
+                ['stream', 'MINID', '0-1', 'LIMIT', 10, 'KEEPREF'],
+            ],
+            [
+                ['stream', ['MINID'], '0-1', ['limit' => 10, 'trimming' => 'ACKED']],
+                ['stream', 'MINID', '0-1', 'LIMIT', 10, 'ACKED'],
+            ],
         ];
     }
 
@@ -102,6 +114,24 @@ class XTRIM_Test extends PredisCommandTestCase
     public function testTrimOnMaxlenExact(): void
     {
         $redis = $this->getClient();
+
+        $redis->xadd('stream', ['key' => 'val']);
+        $redis->xadd('stream', ['key' => 'val']);
+        $redis->xadd('stream', ['key' => 'val']);
+
+        $res = $redis->xtrim('stream', 'MAXLEN', 2);
+
+        $this->assertSame(1, $res);
+        $this->assertSame(2, $redis->xlen('stream'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testTrimOnMaxlenExactResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->xadd('stream', ['key' => 'val']);
         $redis->xadd('stream', ['key' => 'val']);

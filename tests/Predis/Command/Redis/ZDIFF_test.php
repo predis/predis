@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 
 class ZDIFF_test extends PredisCommandTestCase
@@ -53,6 +54,22 @@ class ZDIFF_test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider sortedSetsProvider
      * @param  array $firstSetDictionary
@@ -86,6 +103,21 @@ class ZDIFF_test extends PredisCommandTestCase
         $redis = $this->getClient();
         $membersDictionary = [1, 'member1', 2, 'member2', 3, 'member3'];
         $expectedResponse = ['member1' => '1', 'member2' => '2', 'member3' => '3'];
+
+        $redis->zadd('test-zset-1', ...$membersDictionary);
+        $this->assertSame($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], true));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 6.2.0
+     */
+    public function testReturnsNoIntersectionOnNonExistingKeyResp3(): void
+    {
+        $redis = $this->getResp3Client();
+        $membersDictionary = [1, 'member1', 2, 'member2', 3, 'member3'];
+        $expectedResponse = [['member1' => 1.0], ['member2' => 2.0], ['member3' => 3.0]];
 
         $redis->zadd('test-zset-1', ...$membersDictionary);
         $this->assertSame($expectedResponse, $redis->zdiff(['test-zset-1', 'test-zset-2'], true));
@@ -147,6 +179,24 @@ class ZDIFF_test extends PredisCommandTestCase
                 [1, 'member1', 2, 'member2', 3, 'member4'],
                 ['member3' => '3'],
                 true,
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with one key' => [
+                [['key1']],
+                [1, 'prefix:key1'],
+            ],
+            'with multiple keys' => [
+                [['key1', 'key2', 'key3']],
+                [3, 'prefix:key1', 'prefix:key2', 'prefix:key3'],
+            ],
+            'with scores' => [
+                [['key1', 'key2'], true],
+                [2, 'prefix:key1', 'prefix:key2', 'WITHSCORES'],
             ],
         ];
     }

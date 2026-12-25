@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis\Json;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\PredisCommandTestCase;
 use UnexpectedValueException;
 
@@ -58,7 +59,25 @@ class JSONSET_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $actualArguments = ['arg1'];
+        $prefix = 'prefix:';
+        $expectedArguments = ['prefix:arg1'];
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
+     * @group relay-resp3
      * @dataProvider jsonProvider
      * @param  string      $key
      * @param  string      $defaultJson
@@ -89,6 +108,20 @@ class JSONSET_Test extends PredisCommandTestCase
     /**
      * @group connected
      * @return void
+     * @requiresRedisJsonVersion >= 2.6.1
+     */
+    public function testSetCorrectJsonValueAndReturnsCorrespondingResponseResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $this->assertEquals('OK', $redis->jsonset('key', '$', '{"key1":"value1","key2":"value2"}'));
+        $this->assertEquals('OK', $redis->jsonset('key', '$', '{"key3":"value3"}'));
+        $this->assertSame('{"key3":"value3"}', $redis->jsonget('key'));
+    }
+
+    /**
+     * @group connected
+     * @return void
      * @requiresRedisJsonVersion >= 1.0.0
      */
     public function testThrowsExceptionOnUnexpectedValueGiven(): void
@@ -99,6 +132,35 @@ class JSONSET_Test extends PredisCommandTestCase
         $this->expectExceptionMessage('Argument accepts only: nx, xx values');
 
         $redis->jsonset('key', '$', 'value', 'wrong');
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testThrowsExceptionOnUnexpectedFphaValueGiven(): void
+    {
+        $command = $this->getCommand();
+
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('FPHA argument accepts only: bf16, fp16, fp32, fp64 values');
+
+        $command->setArguments(['key', '$', 'value', null, 'wrong']);
+    }
+
+    /**
+     * @group connected
+     * @dataProvider fphaProvider
+     * @param  string $fpha
+     * @return void
+     * @requiresRedisVersion >= 8.7.0
+     */
+    public function testSetFloatArrayWithFphaTypeAndReturnsOk(string $fpha): void
+    {
+        $redis = $this->getClient();
+
+        $this->assertEquals('OK', $redis->jsonset('key', '$', '[1.1, 2.2, 3.3]', null, $fpha));
+        $storedValue = $redis->jsonget('key');
+        $this->assertIsString($storedValue);
     }
 
     public function argumentsProvider(): array
@@ -116,6 +178,36 @@ class JSONSET_Test extends PredisCommandTestCase
                 ['key', 'path', 'value', 'xx'],
                 ['key', 'path', 'value', 'XX'],
             ],
+            'with FPHA BF16 argument' => [
+                ['key', 'path', 'value', null, 'bf16'],
+                ['key', 'path', 'value', 'FPHA', 'BF16'],
+            ],
+            'with FPHA FP16 argument' => [
+                ['key', 'path', 'value', null, 'fp16'],
+                ['key', 'path', 'value', 'FPHA', 'FP16'],
+            ],
+            'with FPHA FP32 argument' => [
+                ['key', 'path', 'value', null, 'fp32'],
+                ['key', 'path', 'value', 'FPHA', 'FP32'],
+            ],
+            'with FPHA FP64 argument' => [
+                ['key', 'path', 'value', null, 'fp64'],
+                ['key', 'path', 'value', 'FPHA', 'FP64'],
+            ],
+            'with NX and FPHA FP32 arguments' => [
+                ['key', 'path', 'value', 'nx', 'fp32'],
+                ['key', 'path', 'value', 'NX', 'FPHA', 'FP32'],
+            ],
+        ];
+    }
+
+    public function fphaProvider(): array
+    {
+        return [
+            'with BF16 type' => ['bf16'],
+            'with FP16 type' => ['fp16'],
+            'with FP32 type' => ['fp32'],
+            'with FP64 type' => ['fp64'],
         ];
     }
 

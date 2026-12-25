@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -42,7 +42,7 @@ class BulkResponseTest extends PredisTestCase
     public function testBulk(): void
     {
         $bulk = 'This is a bulk string.';
-        $bulkLengh = strlen($bulk);
+        $bulkLength = strlen($bulk);
 
         $connection = $this->getMockConnectionOfType('Predis\Connection\CompositeConnectionInterface');
         $connection
@@ -51,12 +51,12 @@ class BulkResponseTest extends PredisTestCase
         $connection
             ->expects($this->once())
             ->method('readBuffer')
-            ->with($this->equalTo($bulkLengh + 2))
+            ->with($this->equalTo($bulkLength + 2))
             ->willReturn("$bulk\r\n");
 
         $handler = new Handler\BulkResponse();
 
-        $this->assertSame($bulk, $handler->handle($connection, (string) $bulkLengh));
+        $this->assertSame($bulk, $handler->handle($connection, (string) $bulkLength));
     }
 
     /**

@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -18,8 +18,25 @@ use Predis\Client;
 use Predis\ClientException;
 use Predis\ClientInterface;
 use Predis\Command\CommandInterface;
+use Predis\Command\Redis\ECHO_;
+use Predis\Command\Redis\PING;
+use Predis\Connection\Cluster\RedisCluster;
+use Predis\Connection\ConnectionException;
+use Predis\Connection\Factory;
+use Predis\Connection\Parameters;
+use Predis\Connection\Replication\MasterSlaveReplication;
+use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\Resource\StreamFactoryInterface;
+use Predis\Connection\StreamConnection;
+use Predis\Replication\ReplicationStrategy;
 use Predis\Response;
+use Predis\Retry\Retry;
+use Predis\Retry\Strategy\ExponentialBackoff;
+use Predis\Retry\Strategy\NoBackoff;
+use Predis\TimeoutException;
 use PredisTestCase;
+use Psr\Http\Message\StreamInterface;
+use RuntimeException;
 use stdClass;
 
 class PipelineTest extends PredisTestCase
@@ -87,6 +104,11 @@ class PipelineTest extends PredisTestCase
             ->method('readResponse')
             ->willReturn($object);
 
+        $connection
+            ->expects($this->exactly(2))
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
+
         $pipeline = new Pipeline(new Client($connection));
 
         $pipeline->ping();
@@ -110,6 +132,11 @@ class PipelineTest extends PredisTestCase
             ->method('readResponse')
             ->willReturn($error);
 
+        $connection
+            ->expects($this->exactly(2))
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
+
         $pipeline = new Pipeline(new Client($connection));
 
         $pipeline->ping();
@@ -130,6 +157,11 @@ class PipelineTest extends PredisTestCase
             ->expects($this->exactly(2))
             ->method('readResponse')
             ->willReturn($error);
+
+        $connection
+            ->expects($this->exactly(2))
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
 
         $client = new Client($connection, ['exceptions' => false]);
 
@@ -199,14 +231,30 @@ class PipelineTest extends PredisTestCase
      */
     public function testExecuteWithFilledBuffer(): void
     {
+        $command1 = new ECHO_();
+        $command1->setArguments(['one']);
+
+        $command2 = new ECHO_();
+        $command2->setArguments(['two']);
+
+        $command3 = new ECHO_();
+        $command3->setArguments(['three']);
+
+        $buffer = $command1->serializeCommand() . $command2->serializeCommand() . $command3->serializeCommand();
         $connection = $this->getMockBuilder('Predis\Connection\NodeConnectionInterface')->getMock();
         $connection
-            ->expects($this->exactly(3))
-            ->method('writeRequest');
+            ->expects($this->once())
+            ->method('write')
+            ->with($buffer);
         $connection
             ->expects($this->exactly(3))
             ->method('readResponse')
             ->willReturnCallback($this->getReadCallback());
+
+        $connection
+            ->expects($this->exactly(2))
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
 
         $pipeline = new Pipeline(new Client($connection));
 
@@ -240,14 +288,36 @@ class PipelineTest extends PredisTestCase
      */
     public function testFlushHandlesPartialBuffers(): void
     {
+        $command1 = new ECHO_();
+        $command1->setArguments(['one']);
+
+        $command2 = new ECHO_();
+        $command2->setArguments(['two']);
+
+        $buffer1 = $command1->serializeCommand() . $command2->serializeCommand();
+
+        $command3 = new ECHO_();
+        $command3->setArguments(['three']);
+
+        $command4 = new ECHO_();
+        $command4->setArguments(['four']);
+
+        $buffer2 = $command3->serializeCommand() . $command4->serializeCommand();
+
         $connection = $this->getMockBuilder('Predis\Connection\NodeConnectionInterface')->getMock();
         $connection
-            ->expects($this->exactly(4))
-            ->method('writeRequest');
+            ->expects($this->exactly(2))
+            ->method('write')
+            ->withConsecutive([$buffer1], [$buffer2]);
         $connection
             ->expects($this->exactly(4))
             ->method('readResponse')
             ->willReturnCallback($this->getReadCallback());
+
+        $connection
+            ->expects($this->exactly(4))
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
 
         $pipeline = new Pipeline(new Client($connection));
 
@@ -265,6 +335,11 @@ class PipelineTest extends PredisTestCase
      */
     public function testSwitchesToMasterWithReplicationConnection(): void
     {
+        $nodeConnection = $this->getMockBuilder('Predis\Connection\NodeConnectionInterface')->getMock();
+        $nodeConnection
+            ->expects($this->exactly(3))
+            ->method('write')
+            ->with((new PING())->serializeCommand());
         $pong = new Response\Status('PONG');
 
         $connection = $this->getMockBuilder('Predis\Connection\Replication\ReplicationInterface')->getMock();
@@ -272,12 +347,17 @@ class PipelineTest extends PredisTestCase
             ->expects($this->once())
             ->method('switchToMaster');
         $connection
-            ->expects($this->exactly(3))
-            ->method('writeRequest');
-        $connection
+            ->expects($this->exactly(6))
+            ->method('getConnectionByCommand')
+            ->willReturn($nodeConnection);
+        $nodeConnection
             ->expects($this->exactly(3))
             ->method('readResponse')
             ->willReturn($pong);
+        $connection
+            ->expects($this->exactly(3))
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
 
         $pipeline = new Pipeline(new Client($connection));
 
@@ -296,7 +376,7 @@ class PipelineTest extends PredisTestCase
         $test = $this;
         $pipeline = new Pipeline(new Client());
 
-        $callable = function (Pipeline $pipe) use ($test, $pipeline) {
+        $callable = static function (Pipeline $pipe) use ($test, $pipeline) {
             $test->assertSame($pipeline, $pipe);
             $pipe->flushPipeline(false);
         };
@@ -326,7 +406,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client());
 
-        $pipeline->execute(function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe) {
             $pipe->execute();
         });
     }
@@ -336,18 +416,40 @@ class PipelineTest extends PredisTestCase
      */
     public function testExecuteWithCallableArgumentRunsPipelineInCallable(): void
     {
+        $command1 = new ECHO_();
+        $command1->setArguments(['one']);
+
+        $command2 = new ECHO_();
+        $command2->setArguments(['two']);
+
+        $command3 = new ECHO_();
+        $command3->setArguments(['three']);
+
+        $command4 = new ECHO_();
+        $command4->setArguments(['four']);
+
+        $buffer = $command1->serializeCommand()
+            . $command2->serializeCommand()
+            . $command3->serializeCommand()
+            . $command4->serializeCommand();
+
         $connection = $this->getMockBuilder('Predis\Connection\NodeConnectionInterface')->getMock();
         $connection
-            ->expects($this->exactly(4))
-            ->method('writeRequest');
+            ->expects($this->once())
+            ->method('write')
+            ->with($buffer);
         $connection
             ->expects($this->exactly(4))
             ->method('readResponse')
             ->willReturnCallback($this->getReadCallback());
+        $connection
+            ->expects($this->exactly(2))
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
             $pipe->echo('one');
             $pipe->echo('two');
             $pipe->echo('three');
@@ -376,7 +478,7 @@ class PipelineTest extends PredisTestCase
         $pipeline = new Pipeline(new Client($connection));
 
         try {
-            $responses = $pipeline->execute(function (Pipeline $pipe) {
+            $responses = $pipeline->execute(static function (Pipeline $pipe) {
                 $pipe->echo('one');
                 $pipe->echo('two');
                 throw new ClientException('TEST');
@@ -388,6 +490,567 @@ class PipelineTest extends PredisTestCase
         $this->assertInstanceOf('Predis\ClientException', $exception);
         $this->assertSame('TEST', $exception->getMessage());
         $this->assertNull($responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testRetryStandalonePipelineOnRetryableErrors(): void
+    {
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
+        ]);
+
+        $mockStream
+            ->expects($this->atLeast(3))
+            ->method('close')
+            ->withAnyParameters();
+
+        $mockStream
+            ->expects($this->exactly(4))
+            ->method('write')
+            ->withAnyParameters()
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                1000
+            );
+
+        $mockStream
+            ->expects($this->exactly(3))
+            ->method('read')
+            ->withAnyParameters()
+            ->willReturn("+PONG\r\n");
+
+        $mockStreamFactory
+            ->expects($this->exactly(4))
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn($mockStream);
+
+        $connection = new StreamConnection($parameters, $mockStreamFactory);
+        $pipeline = new Pipeline(new Client($connection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->ping();
+            $pipe->ping();
+            $pipe->ping();
+        });
+
+        $this->assertEquals(['PONG', 'PONG', 'PONG'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testRetryClusterPipelineOnRetryableErrors(): void
+    {
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $mockConnectionFactory = $this->getMockBuilder(Factory::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
+        ]);
+
+        $mockStream
+            ->expects($this->atLeast(3))
+            ->method('close')
+            ->withAnyParameters();
+
+        $mockStream
+            ->expects($this->exactly(6))
+            ->method('write')
+            ->withAnyParameters()
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                1000,
+                1000,
+                1000
+            );
+
+        $mockStream
+            ->expects($this->exactly(3))
+            ->method('read')
+            ->withAnyParameters()
+            ->willReturn("+OK\r\n");
+
+        $mockStreamFactory
+            ->expects($this->exactly(4))
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn($mockStream);
+
+        $streamConnection = new StreamConnection($parameters, $mockStreamFactory);
+        $connection = new RedisCluster($mockConnectionFactory, $parameters);
+        $connection->add($streamConnection);
+
+        $pipeline = new Pipeline(new Client($connection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+        });
+
+        $this->assertEquals(['OK', 'OK', 'OK'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testExecutePipelineInvokesOnAggregateConnectionFailCallbackOnConnectionException(): void
+    {
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $mockConnectionFactory = $this->getMockBuilder(Factory::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
+        ]);
+
+        $streamConnection = new StreamConnection($parameters, $mockStreamFactory);
+        $connection = $this->getMockBuilder(RedisCluster::class)
+            ->setConstructorArgs([$mockConnectionFactory, $parameters])
+            ->onlyMethods(['getConnectionByCommand', 'remove', 'askSlotMap'])
+            ->getMock();
+
+        // Disable useClusterSlots to avoid askSlotMap() calls
+        $connection->useClusterSlots = false;
+
+        $mockStream
+            ->expects($this->atLeast(3))
+            ->method('close')
+            ->withAnyParameters();
+
+        $mockStream
+            ->expects($this->exactly(6))
+            ->method('write')
+            ->withAnyParameters()
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new ConnectionException($streamConnection, 'Connection failed')),
+                $this->throwException(new ConnectionException($streamConnection, 'Connection failed')),
+                $this->throwException(new ConnectionException($streamConnection, 'Connection failed')),
+                1000,
+                1000,
+                1000
+            );
+
+        $mockStream
+            ->expects($this->exactly(3))
+            ->method('read')
+            ->withAnyParameters()
+            ->willReturn("+OK\r\n");
+
+        $mockStreamFactory
+            ->expects($this->exactly(4))
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn($mockStream);
+
+        $connection
+            ->expects($this->exactly(9))
+            ->method('getConnectionByCommand')
+            ->willReturn($streamConnection);
+
+        // Verify that remove() is called on the aggregate connection during retry
+        $connection
+            ->expects($this->exactly(3))
+            ->method('remove')
+            ->with($streamConnection);
+
+        // Verify that askSlotMap() is NOT called since useClusterSlots is false
+        $connection
+            ->expects($this->never())
+            ->method('askSlotMap');
+
+        $pipeline = new Pipeline(new Client($connection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+        });
+
+        $this->assertEquals(['OK', 'OK', 'OK'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testExecutePipelineInvokesOnAggregateConnectionFailCallbackOnTimeoutException(): void
+    {
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $mockConnectionFactory = $this->getMockBuilder(Factory::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
+        ]);
+
+        $streamConnection = new StreamConnection($parameters, $mockStreamFactory);
+        $connection = $this->getMockBuilder(RedisCluster::class)
+            ->setConstructorArgs([$mockConnectionFactory, $parameters])
+            ->onlyMethods(['getConnectionByCommand', 'remove'])
+            ->getMock();
+
+        // Disable useClusterSlots to avoid askSlotMap() calls
+        $connection->useClusterSlots = false;
+        $connection->add($streamConnection);
+
+        $mockStream
+            ->expects($this->atLeast(3))
+            ->method('close')
+            ->withAnyParameters();
+
+        $mockStream
+            ->expects($this->exactly(6))
+            ->method('write')
+            ->withAnyParameters()
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new TimeoutException($streamConnection, 0)),
+                $this->throwException(new TimeoutException($streamConnection, 0)),
+                $this->throwException(new TimeoutException($streamConnection, 0)),
+                1000,
+                1000,
+                1000
+            );
+
+        $mockStream
+            ->expects($this->exactly(3))
+            ->method('read')
+            ->withAnyParameters()
+            ->willReturn("+OK\r\n");
+
+        $mockStreamFactory
+            ->expects($this->exactly(4))
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn($mockStream);
+
+        $connection
+            ->expects($this->exactly(9))
+            ->method('getConnectionByCommand')
+            ->willReturn($streamConnection);
+
+        // Verify that remove() is NOT called for TimeoutException
+        $connection
+            ->expects($this->never())
+            ->method('remove');
+
+        $pipeline = new Pipeline(new Client($connection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+        });
+
+        $this->assertEquals(['OK', 'OK', 'OK'], $responses);
+    }
+
+    /**
+     * @dataProvider clusterNodeFailureProvider
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testRetryDisconnectsClusterNodesBeforeRetrying(
+        string $failureMode,
+        bool $expectsAskSlotMap
+    ): void {
+        $parameters = new Parameters([
+            'retry' => new Retry(new NoBackoff(), 1),
+        ]);
+        $mockConnectionFactory = $this->getMockBuilder(Factory::class)->getMock();
+
+        $node1FirstStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $node1FirstStream
+            ->expects($this->once())
+            ->method('write')
+            ->willReturnCallback(static function (string $buffer) {
+                return strlen($buffer);
+            });
+        $node1FirstStream
+            ->expects($this->once())
+            ->method('close');
+        $node1FirstStream
+            ->expects($this->never())
+            ->method('read');
+
+        $node1FreshStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $node1FreshStream
+            ->expects($this->once())
+            ->method('write')
+            ->willReturnCallback(static function (string $buffer) {
+                return strlen($buffer);
+            });
+        $node1FreshStream
+            ->expects($this->once())
+            ->method('read')
+            ->willReturn("+OK1\r\n");
+
+        $node1StreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $node1StreamFactory
+            ->expects($this->exactly(2))
+            ->method('createStream')
+            ->willReturnOnConsecutiveCalls($node1FirstStream, $node1FreshStream);
+
+        $node1 = new StreamConnection(
+            new Parameters(['host' => '127.0.0.1', 'port' => 7001, 'retry' => $parameters->retry]),
+            $node1StreamFactory
+        );
+
+        $node2Stream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $node2StreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $node2 = new StreamConnection(
+            new Parameters(['host' => '127.0.0.1', 'port' => 7002, 'retry' => $parameters->retry]),
+            $node2StreamFactory
+        );
+
+        if ($failureMode === 'stream_init') {
+            $node2StreamFactory
+                ->expects($this->exactly(2))
+                ->method('createStream')
+                ->willReturnOnConsecutiveCalls(
+                    $this->throwException(new StreamInitException('Connection refused')),
+                    $node2Stream
+                );
+            $node2Stream
+                ->expects($this->once())
+                ->method('write')
+                ->willReturnCallback(static function (string $buffer) {
+                    return strlen($buffer);
+                });
+        } else {
+            $node2StreamFactory
+                ->expects($this->exactly(2))
+                ->method('createStream')
+                ->willReturn($node2Stream);
+
+            $node2Writes = 0;
+            $node2Stream
+                ->expects($this->exactly(2))
+                ->method('write')
+                ->willReturnCallback(static function (string $buffer) use (&$node2Writes, $node2, $failureMode) {
+                    if (++$node2Writes === 1) {
+                        throw $failureMode === 'connection'
+                            ? new ConnectionException($node2, 'Connection failed')
+                            : new TimeoutException($node2);
+                    }
+
+                    return strlen($buffer);
+                });
+        }
+
+        $node2Stream
+            ->expects($this->once())
+            ->method('read')
+            ->willReturn("+OK2\r\n");
+
+        $cluster = $this->getMockBuilder(RedisCluster::class)
+            ->setConstructorArgs([$mockConnectionFactory, $parameters])
+            ->onlyMethods(['getConnectionByCommand', 'askSlotMap'])
+            ->getMock();
+        $cluster->add($node1);
+        $cluster->add($node2);
+
+        $cluster
+            ->expects($expectsAskSlotMap ? $this->once() : $this->never())
+            ->method('askSlotMap');
+
+        $cluster
+            ->method('getConnectionByCommand')
+            ->willReturnCallback(static function (CommandInterface $command) use ($node1, $node2) {
+                return $command->getArgument(0) === 'key1' ? $node1 : $node2;
+            });
+
+        $pipeline = new Pipeline(new Client($cluster));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key1', 'v1');
+            $pipe->set('key2', 'v2');
+        });
+
+        $this->assertEquals(['OK1', 'OK2'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testRetryDisconnectsReplicationConnectionBeforeRetrying(): void
+    {
+        $events = [];
+        $writes = 0;
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new NoBackoff(), 1),
+            'role' => 'master',
+        ]);
+
+        $streamConnection = new StreamConnection($parameters, $mockStreamFactory);
+
+        $connection = $this->getMockBuilder(MasterSlaveReplication::class)
+            ->setConstructorArgs([new ReplicationStrategy()])
+            ->onlyMethods(['disconnect'])
+            ->getMock();
+        $connection->add($streamConnection);
+
+        $mockStream
+            ->method('write')
+            ->willReturnCallback(function (string $buffer) use (&$events, &$writes, $streamConnection) {
+                $events[] = 'write';
+
+                if (++$writes === 1) {
+                    throw new TimeoutException($streamConnection);
+                }
+
+                return strlen($buffer);
+            });
+
+        $mockStream
+            ->method('read')
+            ->willReturn("+OK\r\n");
+
+        $mockStreamFactory
+            ->method('createStream')
+            ->willReturn($mockStream);
+
+        $connection
+            ->expects($this->once())
+            ->method('disconnect')
+            ->willReturnCallback(static function () use (&$events) {
+                $events[] = 'disconnect';
+            });
+
+        $pipeline = new Pipeline(new Client($connection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+        });
+
+        $this->assertSame(['write', 'disconnect', 'write', 'write'], $events);
+        $this->assertEquals(['OK', 'OK'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testRetrySingleNodePipelineOnStreamInitException(): void
+    {
+        $parameters = new Parameters([
+            'retry' => new Retry(new NoBackoff(), 1),
+        ]);
+
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStream
+            ->expects($this->once())
+            ->method('write')
+            ->willReturnCallback(static function (string $buffer) {
+                return strlen($buffer);
+            });
+        $mockStream
+            ->expects($this->once())
+            ->method('read')
+            ->willReturn("+OK\r\n");
+
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $mockStreamFactory
+            ->expects($this->exactly(2))
+            ->method('createStream')
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new StreamInitException('Connection refused')),
+                $mockStream
+            );
+
+        $connection = new StreamConnection($parameters, $mockStreamFactory);
+        $pipeline = new Pipeline(new Client($connection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        });
+
+        $this->assertEquals(['OK'], $responses);
+    }
+
+    /**
+     * @group disconnected
+     * @throws Exception
+     */
+    public function testRetryReplicationPipelineOnRetryableErrors(): void
+    {
+        $mockStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $mockStreamFactory = $this->getMockBuilder(StreamFactoryInterface::class)->getMock();
+        $parameters = new Parameters([
+            'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
+            'role' => 'master',
+        ]);
+
+        $mockStream
+            ->expects($this->atLeast(3))
+            ->method('close')
+            ->withAnyParameters();
+
+        $mockStream
+            ->expects($this->exactly(6))
+            ->method('write')
+            ->withAnyParameters()
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                $this->throwException(new RuntimeException('', 2)),
+                1000,
+                1000,
+                1000
+            );
+
+        $mockStream
+            ->expects($this->exactly(3))
+            ->method('read')
+            ->withAnyParameters()
+            ->willReturn("+OK\r\n");
+
+        $mockStreamFactory
+            ->expects($this->exactly(4))
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn($mockStream);
+
+        $streamConnection = new StreamConnection($parameters, $mockStreamFactory);
+
+        $connection = new MasterSlaveReplication(new ReplicationStrategy());
+        $connection->add($streamConnection);
+
+        $pipeline = new Pipeline(new Client($connection));
+
+        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+            $pipe->set('key', 'value');
+        });
+
+        $this->assertEquals(['OK', 'OK', 'OK'], $responses);
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public function clusterNodeFailureProvider(): array
+    {
+        return [
+            'connection exception' => ['connection', true],
+            'timeout exception' => ['timeout', false],
+            'stream init exception' => ['stream_init', true],
+        ];
     }
 
     // ******************************************************************** //
@@ -412,12 +1075,29 @@ class PipelineTest extends PredisTestCase
 
     /**
      * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testIntegrationWithFluentInterfaceResp3(): void
+    {
+        $pipeline = $this->getClient(['protocol' => 3])->pipeline();
+
+        $results = $pipeline
+            ->echo('one')
+            ->echo('two')
+            ->echo('three')
+            ->execute();
+
+        $this->assertSame(['one', 'two', 'three'], $results);
+    }
+
+    /**
+     * @group connected
      */
     public function testIntegrationWithCallableBlock(): void
     {
         $client = $this->getClient();
 
-        $results = $client->pipeline(function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe) {
             $pipe->set('foo', 'bar');
             $pipe->get('foo');
         });
@@ -434,7 +1114,7 @@ class PipelineTest extends PredisTestCase
         $oob = null;
         $client = $this->getClient();
 
-        $results = $client->pipeline(function (Pipeline $pipe) use (&$oob) {
+        $results = $client->pipeline(static function (Pipeline $pipe) use (&$oob) {
             $pipe->set('foo', 'bar');
             $oob = $pipe->getClient()->echo('oob message');
             $pipe->get('foo');
@@ -455,7 +1135,7 @@ class PipelineTest extends PredisTestCase
         $client = $this->getClient();
 
         try {
-            $client->pipeline(function (Pipeline $pipe) {
+            $client->pipeline(static function (Pipeline $pipe) {
                 $pipe->set('foo', 'bar');
                 throw new ClientException('TEST');
             });
@@ -478,7 +1158,7 @@ class PipelineTest extends PredisTestCase
         $client = $this->getClient();
 
         try {
-            $client->pipeline(function (Pipeline $pipe) {
+            $client->pipeline(static function (Pipeline $pipe) {
                 $pipe->set('foo', 'bar');
                 // LPUSH on a string key fails, but won't stop
                 // the pipeline to send the commands.
@@ -501,7 +1181,7 @@ class PipelineTest extends PredisTestCase
     {
         $client = $this->getClient([], ['exceptions' => false]);
 
-        $results = $client->pipeline(function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe) {
             $pipe->set('foo', 'bar');
             $pipe->lpush('foo', 'bar'); // LPUSH on a string key fails.
             $pipe->get('foo');
@@ -510,6 +1190,110 @@ class PipelineTest extends PredisTestCase
         $this->assertEquals('OK', $results[0]);
         $this->assertInstanceOf('Predis\Response\Error', $results[1]);
         $this->assertSame('bar', $results[2]);
+    }
+
+    /**
+     * @group connected
+     * @group cluster
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.2.0
+     */
+    public function testClusterExecutePipeline(): void
+    {
+        $client = $this->getClient();
+
+        $results = $client->pipeline(static function (Pipeline $pipe) {
+            $pipe->set('foo', 'bar');
+            $pipe->set('bar', 'foo');
+            $pipe->set('baz', 'baz');
+            $pipe->get('foo');
+            $pipe->get('bar');
+            $pipe->get('baz');
+        });
+
+        $expectedResults = [
+            new Response\Status('OK'),
+            new Response\Status('OK'),
+            new Response\Status('OK'),
+            'bar',
+            'foo',
+            'baz',
+        ];
+
+        $this->assertSameValues($expectedResults, $results);
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.2.0
+     * @return void
+     */
+    public function testStandaloneRetryPipelineOnTimeoutException(): void
+    {
+        $client = $this->getClient([
+            'retry' => new Retry(new ExponentialBackoff(100, 1000), 3),
+            'read_write_timeout' => 0.1,
+        ]);
+
+        $this->expectException(TimeoutException::class);
+
+        $client->pipeline(static function (Pipeline $pipe) use (&$retries) {
+            $pipe->incr('test_key');
+            $pipe->blpop('foo', 3);
+        });
+        $this->assertEquals(3, $client->get('test_key'));
+    }
+
+    /**
+     * @group connected
+     * @group cluster
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.2.0
+     * @return void
+     */
+    public function testClusterRetryPipelineOnTimeoutException(): void
+    {
+        $retries = 0;
+        $client = $this->getClient([], [
+            'parameters' => [
+                'retry' => new Retry(new ExponentialBackoff(100, 1000), 3),
+                'read_write_timeout' => 0.1,
+            ],
+        ]);
+
+        $this->expectException(TimeoutException::class);
+
+        $client->pipeline(static function (Pipeline $pipe) use (&$retries) {
+            ++$retries;
+            $pipe->blpop('foo', 3);
+        });
+        $this->assertEquals(3, $retries);
+    }
+
+    /**
+     * @group connected
+     */
+    public function testReplicationExecutesPipelineWithCRLFValues(): void
+    {
+        $parameters = $this->getDefaultParametersArray();
+
+        $client = new Client(
+            ["tcp://{$parameters['host']}:{$parameters['port']}?role=master&database={$parameters['database']}&password={$parameters['password']}"],
+            ['replication' => 'predis']
+        );
+
+        $results = $client->pipeline(static function (Pipeline $pipe) {
+            $pipe->set('foo', "bar\r\nbaz");
+            $pipe->get('foo');
+        });
+
+        $expectedResults = [
+            new Response\Status('OK'),
+            "bar\r\nbaz",
+        ];
+
+        $this->assertSameValues($expectedResults, $results);
     }
 
     // ******************************************************************** //
@@ -536,7 +1320,7 @@ class PipelineTest extends PredisTestCase
      */
     protected function getReadCallback(): callable
     {
-        return function (CommandInterface $command) {
+        return static function (CommandInterface $command) {
             if (($id = $command->getId()) !== 'ECHO') {
                 throw new InvalidArgumentException("Expected ECHO, got {$id}");
             }

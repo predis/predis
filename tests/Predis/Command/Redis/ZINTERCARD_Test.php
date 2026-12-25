@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 use UnexpectedValueException;
 
@@ -54,6 +55,22 @@ class ZINTERCARD_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider sortedSetsProvider
      * @param  array $firstSortedSet
@@ -75,6 +92,21 @@ class ZINTERCARD_Test extends PredisCommandTestCase
         $redis->zadd('test-zintercard2', ...$secondSortedSet);
 
         $this->assertSame($expectedResponse, $redis->zintercard(['test-zintercard1', 'test-zintercard2'], $limit));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testReturnsIntersectionCardinalityOnSortedSetsResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->zadd('test-zintercard1', 1, 'member1', 2, 'member2', 3, 'member3');
+        $redis->zadd('test-zintercard2', 1, 'member1', 2, 'member2', 3, 'member3');
+
+        $this->assertSame(3, $redis->zintercard(['test-zintercard1', 'test-zintercard2']));
     }
 
     /**
@@ -184,6 +216,20 @@ class ZINTERCARD_Test extends PredisCommandTestCase
                 ['key1', 'key'],
                 [1],
                 'Wrong limit argument type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with required arguments only' => [
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            'with LIMIT argument' => [
+                [['key1', 'key2'], 5],
+                [2, 'prefix:key1', 'prefix:key2', 'LIMIT', 5],
             ],
         ];
     }

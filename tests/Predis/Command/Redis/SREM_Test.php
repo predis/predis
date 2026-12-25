@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -95,6 +95,23 @@ class SREM_Test extends PredisCommandTestCase
     public function testRemovesMembersFromSet(): void
     {
         $redis = $this->getClient();
+
+        $redis->sadd('letters', 'a', 'b', 'c', 'd');
+
+        $this->assertSame(1, $redis->srem('letters', 'b'));
+        $this->assertSame(1, $redis->srem('letters', 'd', 'z'));
+        $this->assertSameValues(['a', 'c'], $redis->smembers('letters'));
+
+        $this->assertSame(0, $redis->srem('digits', 1));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testRemovesMembersFromSetResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->sadd('letters', 'a', 'b', 'c', 'd');
 

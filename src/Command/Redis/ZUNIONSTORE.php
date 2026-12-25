@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -68,10 +68,17 @@ class ZUNIONSTORE extends RedisCommand
     public function prefixKeys($prefix)
     {
         if ($arguments = $this->getArguments()) {
-            $arguments[0] = "$prefix{$arguments[0]}";
-            $length = ((int) $arguments[1]) + 2;
+            $numkeysIndex = static::$keysArgumentPositionOffset;
 
-            for ($i = 2; $i < $length; ++$i) {
+            // ZUNIONSTORE and ZINTERSTORE take a destination key before numkeys,
+            // ZUNION and ZINTER start with numkeys.
+            if ($numkeysIndex > 0) {
+                $arguments[0] = "$prefix{$arguments[0]}";
+            }
+
+            $length = ((int) $arguments[$numkeysIndex]) + $numkeysIndex + 1;
+
+            for ($i = $numkeysIndex + 1; $i < $length; ++$i) {
                 $arguments[$i] = "$prefix{$arguments[$i]}";
             }
 

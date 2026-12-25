@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -16,7 +16,7 @@ use Predis\Cluster\Hash\HashGeneratorInterface;
 
 /**
  * This class implements an hashring-based distributor that uses the same
- * algorithm of memcache to distribute keys in a cluster using client-side
+ * algorithm of memcached to distribute keys in a cluster using client-side
  * sharding.
  * @author Lorenzo Castelli <lcastelli@gmail.com>
  */
@@ -82,7 +82,7 @@ class HashRing implements DistributorInterface, HashGeneratorInterface
     /**
      * Resets the distributor.
      */
-    private function reset()
+    private function reset(): void
     {
         unset(
             $this->ring,
@@ -93,20 +93,16 @@ class HashRing implements DistributorInterface, HashGeneratorInterface
 
     /**
      * Returns the initialization status of the distributor.
-     *
-     * @return bool
      */
-    private function isInitialized()
+    private function isInitialized(): bool
     {
         return isset($this->ringKeys);
     }
 
     /**
      * Calculates the total weight of all the nodes in the distributor.
-     *
-     * @return int
      */
-    private function computeTotalWeight()
+    private function computeTotalWeight(): int
     {
         $totalWeight = 0;
 
@@ -120,7 +116,7 @@ class HashRing implements DistributorInterface, HashGeneratorInterface
     /**
      * Initializes the distributor.
      */
-    private function initialize()
+    private function initialize(): void
     {
         if ($this->isInitialized()) {
             return;

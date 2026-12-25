@@ -1,14 +1,319 @@
-## Changelog
+# Changelog
 
 ## Unreleased
+### Added
+- Added support for OpenTelemetry metrics export (#1785)
+- Added 44 commands to `ClusterStrategy` that could not be used with clusters, including `GETDEL`, `GETEX`, `LMOVE`, `RENAME`, `SMISMEMBER`, `ZPOPMIN`, `GEOSEARCH` and `FCALL` (#1822)
+
+### Fixed
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit or backoff, and retrying `-READONLY` on the node that sent it (#1810)
+- Fixed `user` and `pass` query parameters of `redis://` and `rediss://` URIs overriding the credentials in the URI, being decoded twice and failing on array values (#1817)
+- Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
+- Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
+- Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
+
+## v3.8.2 (2026-12-18)
+### Changed
+- Added native types to private methods in the connection and cluster layer (#1794)
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
+
+### Fixed
+- Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
+- Respect `prefix` for 49 commands that ignored it, including `COPY`, `GETEX`, `LCS`, `SORT_RO`, `XREAD`, `ZRANGESTORE` and the vector set commands (#1802)
+- Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
+- Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
+- Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
+- Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
+
+### Security
+- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
+- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809)
+
+## v3.8.1 (2026-12-13)
+### Added
+- Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
 
 ### Changed
-- Added `PrefixableCommandInterface` (#1262)
+- Require `psr/http-message` 1.1 or later (#1795)
+- Don't require `bcmath` extension for RESP3 big number replies (#1790)
 
-### Removed
-- Removed Webdis and Phpiredis support (#1291)
+### Fixed
+- Fixed RESP3 big number replies below `PHP_INT_MIN` (#1790)
 
-## v2.2.0-RC1 (2023-05-09)
+### Security
+- Fixed quadratic-time parsing of RESP3 sets (GHSA-wv76-v8xg-gx83)
+
+## v3.8.0 (2026-11-23)
+### Added
+- Added PHP 8.6 to the test matrix and updated session handling for PHP 8.6 (#1771)
+- Added support for Set Expiration commands (#1749)
+- Added support for `BITRANGEINTARRAY` command (#1754)
+- Added support for `ZMOVE`, `BZMOVE`, `ZMOVEMEMBER` commands (#1762)
+
+### Fixed
+- Fixed transactions running commands outside of the transaction after a lost connection (#1756, #1758, #1759)
+- Fixed fluent transactions leaving the connection in `MULTI` after a queued command was rejected (#1755)
+- Fixed cluster transactions committing other commands after a cross-slot error (#1758, #1759)
+- Fixed a `TypeError` on protocol errors in transactions with replication or cluster (#1758)
+- Fixed a `TypeError` when retrying a transaction after a failed connect (#1758)
+- Fixed transactions reused after `exec()` running commands outside of `MULTI` and failing on `discard()` (#1758)
+- Fixed transactions leaving the connection in `MULTI` when Redis before 6.0.6 rejected `EXEC` (#1758)
+- Fixed Relay connections closed by the server throwing on `disconnect()` or failing the next command (#1761)
+- Fixed a failed TLS handshake throwing the error handler's exception instead of `StreamInitException`, which skipped retries (#1768)
+- Fixed transactions in CAS mode treating a rejected `MULTI` as an open transaction (#1766)
+- Fixed Relay reporting a transaction aborted by `WATCH` as a `ServerException` and ignoring `retry` (#1765)
+- Fixed cluster transactions reporting server errors as a WATCH conflict and retrying them (#1763)
+- Fixed cluster transactions committing without their `WATCH` after a server error before `multi()` (#1764)
+- Fixed cluster transactions committing without their `WATCH` after an `ASK` redirect (#1767)
+
+## v3.7.1 (2026-11-03)
+### Added
+- Added support for numbered databases in Valkey clusters (#1696)
+
+### Changed
+- Use `SENTINEL REPLICAS` for Sentinel replica discovery when available (#776)
+
+### Fixed
+- Fixed interrupted pipelines leaving unread replies on reused connections (#1309)
+- Fixed `INFO` parsing warnings with Valkey 9 (#1748)
+- Fixed Relay Pub/Sub subscriptions rejecting message callbacks when `prefix` is set (#1292)
+- Fixed Relay returning server errors as error responses and raw error messages without stack traces (#1292)
+- Fixed Relay reconnecting after an explicit disconnect (#1292)
+- Fixed Relay ACL authentication accepting username and password (#1292)
+- Fixed Relay throwing a `TypeError` when selecting a non-integer database (#1751)
+
+### Security
+- Fixed quadratic-time parsing of `MONITOR` events (GHSA-8hxw-46gv-qcm9)
+
+## v3.7.0 (2026-10-08)
+### Added
+- Added `BLESS *` command family (#1733)
+- Added optional `CELL_SIZE` argument for `CMS.INITBY(DIM|PROB)` (#1729)
+
+### Fixed
+- Fixed Redis Cluster not retrying slot map discovery on `StreamInitException` (#1717)
+- Fixed client iteration when using replication (#1730)
+- Fixed `*StreamConnection` looping forever when closed in the middle of a bulk reply (#1731)
+- Fixed cluster CAS transactions returning transaction objects for reads and sending `MULTI` twice (#1735)
+- Fixed cleanup of empty transactions and transaction callbacks that throw PHP errors (#1735)
+- Fixed `MultiExec::multi()` being ignored as the first call of a CAS transaction (#1735)
+- Fixed `spl_object_hash()` deprecation on PHP 8.6 in `ConnectionErrorProof` pipeline (#1738)
+- Fixed `ConnectionErrorProof` pipeline returning too few responses or throwing `ValueError` (#1739)
+
+### Security
+- Fixed aborted cluster transactions leaving node connections in `MULTI` (#1735)
+
+## v3.6.1 (2026-09-17)
+### Fixed
+- Fixed RESP3 double parsing returning positive `INF` for `-inf` payloads (#1716)
+- Fixed `client_info` connection parameter being ignored (#1722)
+- Fixed `Stream::write()` and `read()` leaving a dead connection when a host error handler throws exception (#1725)
+
+### Security
+- Deprecated `CommandInterface::deserializeCommand()` (GHSA-v32q-pmmw-cf38)
+- Fixed CRLF command smuggling and node misrouting in `AbstractAggregateConnection::write()` and `CommandInterface::deserializeCommand()` (GHSA-v32q-pmmw-cf38)
+
+## v3.6.0 (2026-08-14)
+### Added
+- Added support for new TS commands + Indonesian language support integration test (#1695)
+- Added support for new COLLECT reducer for FT.AGGREGATE (#1699)
+- Added support for `SDIFFCARD` and `SUNIONCARD` command
+- Added support for `MAXCOUNT` and `MAXSIZE` arguments for `XREAD` and `XREADGROUP`
+- Added support for `TS.READ` command
+- Added support for `EXCLUDEEMPTY` argument for `TS.MRANGE` and `TS.MREVRANGE` commands
+- Added explicit testing for FT.SEARCH timeout policies
+- Added support for `TS.QUERYLABELS` command
+- Added support for `LMOVEM` and `BLMOVEM` commands
+- Added support for `FT.ALIASLIST` command
+- Added stream commands to ClusterStrategy
+- Added vector sets commands to ClusterStrategy
+- Added experimental support for `HIMPORT` bulk hash import feature (API may change in a future release)
+
+### Changed
+- Added `OBJECT` and hash field expiration commands to `ClusterStrategy`
+- Make `ZMSCORE` command prefixable and add to `ClusterStrategy` (#1692)
+
+### Fixed
+- Fixed Sentinel does not wipe servers on exception caused (#1694)
+- Fixed `@method cmsincrby()` annotation
+
+## v3.5.1 (2026-06-11)
+### Added
+- Expose `pipeline()` API via `ClientInterface` (#1686)
+
+### Fixed
+- Allow `UNLINK` to accept an array of keys (#1687)
+- Fixed `Client::(un)pack()` return types
+
+## v3.5.0 (2026-06-02)
+### Added
+- Added support for `XNACK` command (#1666)
+- Added support for `INCREX` command (#1674)
+- Added support for `UNLINK` command (#1680)
+- Added support for `AR*` array commands (#1672)
+- Handle Redis Cluster `-READONLY` responses failover events (#1656)
+- Added `FPHA` argument for `JSON.SET` command (#1661)
+- Added new `COUNT` aggregator for Sorted Set commands (#1668)
+- Added support for multiple aggregators for `TS.range` commands (#1670)
+
+### Changed
+- Include command name in unsupported container command error messages (#1653)
+
+### Fixed
+- Fixed handling of gap slots in `SlotMap::offsetUnset()` (#1660)
+- Fixed `ZRANGE` to include 6.2 arguments (#1662)
+- Fixed Sentinel retry to narrow retryable exceptions to `CommunicationException` (#1665)
+- Fixed `SENTINEL SLAVES` RESP3 incompatible response (#1676)
+
+## v3.4.2 (2026-03-09)
+### Changed
+- Switch to `static` closures
+
+### Fixed
+- Fixed Sentinel `getParameters()` executed on string configuration (#1649)
+- Fixed Sentinel discovery methods not catching `StreamInitException` on connection failure (#1650)
+
+## v3.4.1 (2026-02-23)
+### Added
+- Added `upstream_driver` option for CLIENT SETINFO upstream reporting (#1645)
+- Made `H(P)TTL` commands prefixable (#1639)
+- Made `(B)LMPOP` commands prefixable (#1643)
+
+### Fixed
+- Fixed Sentinel `getParameter()` call on array error (#2423)
+- Removed deprecated `static` from callables (#1642)
+
+## v3.4.0 (2026-02-11)
+### Added
+- Added optional retry support (#1616)
+- Added support for `VRANGE` command (#1623)
+- Added support for idempotent stream API (#1632)
+- Added support for `HOTKEYS` container command (#1630)
+
+### Fixed
+- Fixed `[L|R]PUSHX` variadic arguments normalization (#1633)
+- Fixed wrong `@param` annotation in `Parameters` (#1614)
+- Made `ZRANDMEMBER` prefixable (#1621)
+- Improve connection handshake by pipelining commands (#1622)
+
+## v3.3.0 (2025-11-24)
+### Added
+- Added cluster support for `XADD`, `XDEL` and `XRANGE` (#1587)
+- Added prefixable interface for `HEXPIRE` and `HEXPIRETIME` (#1592)
+- Added new experimental CAS/CAD functionality (#1609)
+- Added temporary `XREADGROUP_CLAIM` command (#1608)
+- Added support for `MSET` command (#1610)
+- Added experimental support for `FT.HYBRID` (#1607)
+
+### Changed
+- Improved compatiblity with Relay (#1597)
+- Refactor pipeline data writing depends on connection type (#1586)
+
+## v3.2.0 (2025-08-05)
+### Added
+- Added support for `XDELEX` and `XACKDEL` (#1580)
+- Added missing VSIM argument (#1582)
+
+### Changed
+- Extended `XTRIM` and `XADD` commands with new parameters (#1580)
+
+### Maintenance
+- Updated Redis 8.2 test image (#1583)
+- Added test coverage for updated Vamana (#1584)
+
+## v3.1.0 (2025-07-22)
+### Added
+- Add experimental support for vector sets commands (#1550)
+- Added support for `XACK` command (#1555)
+- Added support for `XCLAIM` command (#1557)
+- Added support for `XPENDING` command (#1558)
+- Added support for `XSETID` command (#1559)
+- Added validation and support for the new `BITOP` command operations (#1566)
+
+### Changed
+- Handle and retry `LOADING` errors from Sentinel replicas (#1536)
+- Retry all exceptions from Sentinel replicas (#1577)
+
+### Fixed
+- Fixed PHP 8.4 deprecated call to `stream_context_set_option()` (#1545)
+- Fixed return type for `ZCOUNT` to be `int` (#1547)
+- Fixed throwing `CommunicationException` when stream is EOF (#1548)
+- Removed automatic `conn_uid` parameter assignment (#1552)
+- Fixed wrong command API call on prefix processing (#1554)
+- Fixed `XREAD` response parsing while read null (#1563)
+- Fixed `XINFO` command responses parsing (#1560)
+- Marked missing commands as Prefixable (#1576)
+
+## v3.0.1 (2025-05-16)
+### Fixed
+- Send `default` user if only password is used for authentication (#1535)
+
+## v3.0.0 (2025-05-02)
+### Added
+- ⚠️ Added support for transactions for clustered connections (#1497)
+- Added support for RESP3 communication protocol (#1047)
+- Added support for RESP3 push notifications (#1316)
+- Added support for Sharded Pub/Sub (#1303)
+- Added support for `XGROUP` commands (#1324)
+- Added support for `XREADGROUP` command (#1327)
+- Added support for `XAUTOCLAIM` command (#1328)
+- Added support for `XINFO` commands (#1331)
+- Added support for Redis 7.4 `XREAD` and `HSCAN` interface changes (#1452)
+
+### Changed
+- ⚠️ Refactored Relay integration (#1423)
+- ⚠️ Changed interface of `CLIENT` command (#1337)
+- ⚠️ Changed interfaces for commands to support Redis 6.2 — 7.0 arguments (#1330)
+- ⚠️ Changed default search `DIALECT` to `2` (#1516)
+- ⚠️ Implemented PSR-7 compatible stream abstraction (#1450)
+- ⚠️ Improved pipeline abstractions (#1438)
+- ⚠️ Improved connection handshake (#1431)
+
+### Fixed
+- Fixed single persistent connection using the same resource (#1512)
+
+### Maintenance
+- Revisit incompatible tests against Relay (#1537)
+
+## v2.4.0 (2025-04-30)
+### Added
+- Added new hash-field expiration commands (#1520)
+- Added missing `FT._LIST` and `BITFIELD_RO` commands (#1521)
+
+### Changed
+- Update `WATCH` command to accept `string|string[]` (#1476)
+- Optimize cluster slotmap with compact slot range object (#1493)
+
+### Fixed
+- Fixed `EVAL_RO` cluster support (#1449)
+- Fixed PHP 8.4 compatibility with `stream_context_set_option()` (#1503)
+- Prevent named arguments runtime failure (#1509)
+- Mark `GEOSEARCH` as read-only to ensure execution on replica (#1481)
+- Fixed protocol loss during redis cluster `MOVED` / `ASK` (#1530)
+
+### Maintenance
+- Added CI testing with Redis 8.0 (#1510)
+- Added test coverage for compatibility with Redis 8.0 (#1513)
+- Use parallel on PHP-CS-Fixer (#1489)
+
+## v2.3.0 (2024-11-21)
+### Added
+- Added `GeoShapeField` field (#1467)
+- Added hash expiration commands (#1456)
+- Added support for time series `IGNORE` filter (#1458)
+- Added `XREAD` commands (#1459)
+- Added `NOVALUES` argument support to `HSCAN` (#1459)
+- Added support for search `INDEXMISSING` and `INDEXEMPTY` arguments (#1464)
+
+### Changed
+- Explicitly mark nullable parameters as nullable (#1448)
+- Filter out available replicas based on link status flag (#1440)
+- Respect `prefix` for `ZPOPMIN`, `ZPOPMAX`, `ZMSCORE`, `LMOVE`, `BLMOVE`, `SMISMEMBER` and `GEOSEARCH` (#1451, #1453, #1455, #1468)
+- Updated test infrastructure (#1510)
+-
+## v2.2.0 (2023-06-14)
+
+Predis v2.2.0 introduces official support for [Redis Stack](https://redis.io/docs/stack/) as well as a [Relay](https://github.com/cachewerk/relay) integration for substantially [faster read performance](https://github.com/predis/predis/wiki/Using-Relay).
 
 ### Added
 - Added support for [Relay](https://github.com/predis/predis/wiki/Using-Relay) (#1263)
@@ -16,11 +321,15 @@
 - Added support for Redis `JSON`, `Bloom`, `Search` and `TimeSeries`  module (#1253)
 - Added support for `ACL SETUSER, GETUSER, DRYRUN` commands (#1193)
 
+### Changed
+- Minor code style and type-hint changes (#1311)
+
 ### Fixed
 - Fixed prefixes for `XTRIM` and `XREVRANGE` commands (#1230)
-- Fix `fclose()` being called on invalid stream resource (#1199)
-- Fix `BitByte` and `ExpireOptions` traits skip processing on null values (#1169)
-- Fix missing `@return` annotations (#1265)
+- Fixed `fclose()` being called on invalid stream resource (#1199)
+- Fixed `BitByte` and `ExpireOptions` traits skip processing on null values (#1169)
+- Fixed missing `@return` annotations (#1265)
+- Fixed `GETDEL` prefixing (#1306)
 
 ## v2.1.2 (2023-03-02)
 

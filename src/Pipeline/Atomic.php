@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -14,12 +14,16 @@ namespace Predis\Pipeline;
 
 use Predis\ClientException;
 use Predis\ClientInterface;
+use Predis\Command\Command;
+use Predis\Command\CommandInterface;
+use Predis\CommunicationException;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
 use Predis\Response\ServerException;
 use SplQueue;
+use Throwable;
 
 /**
  * Command pipeline wrapped into a MULTI / EXEC transaction.
@@ -62,22 +66,30 @@ class Atomic extends Pipeline
     protected function executePipeline(ConnectionInterface $connection, SplQueue $commands)
     {
         $commandFactory = $this->getClient()->getCommandFactory();
-        $connection->executeCommand($commandFactory->create('multi'));
+        $retry = $connection->getParameters()->retry;
 
-        foreach ($commands as $command) {
-            $connection->writeRequest($command);
-        }
+        $retry->callWithRetry(function () use ($connection, $commands, $commandFactory) {
+            // A retry runs on a new connection, where MULTI has to be sent again.
+            $multi = $connection->executeCommand($commandFactory->create('multi'));
 
-        foreach ($commands as $command) {
-            $response = $connection->readResponse($command);
-
-            if ($response instanceof ErrorResponseInterface) {
-                $connection->executeCommand($commandFactory->create('discard'));
-                throw new ServerException($response->getMessage());
+            if ($multi instanceof ErrorResponseInterface) {
+                $this->exception($connection, $multi);
             }
-        }
 
+            $this->queuePipeline($connection, $commands);
+        }, static function (Throwable $exception) {
+            if ($exception instanceof CommunicationException) {
+                $exception->getConnection()->disconnect();
+            }
+        });
+
+        // EXEC cannot be retried on a fresh connection because MULTI is gone,
+        // and retrying after a timeout could re-run an already committed transaction.
         $executed = $connection->executeCommand($commandFactory->create('exec'));
+
+        if ($executed instanceof ErrorResponseInterface) {
+            $this->exception($connection, $executed);
+        }
 
         if (!isset($executed)) {
             throw new ClientException(
@@ -97,13 +109,18 @@ class Atomic extends Pipeline
         $responses = [];
         $sizeOfPipe = count($commands);
         $exceptions = $this->throwServerExceptions();
+        $protocolVersion = (int) $connection->getParameters()->protocol;
 
         for ($i = 0; $i < $sizeOfPipe; ++$i) {
             $command = $commands->dequeue();
             $response = $executed[$i];
 
             if (!$response instanceof ResponseInterface) {
-                $responses[] = $command->parseResponse($response);
+                if ($protocolVersion === 2) {
+                    $responses[] = $command->parseResponse($response);
+                } else {
+                    $responses[] = $command->parseResp3Response($response);
+                }
             } elseif ($response instanceof ErrorResponseInterface && $exceptions) {
                 $this->exception($connection, $response);
             } else {
@@ -114,5 +131,50 @@ class Atomic extends Pipeline
         }
 
         return $responses;
+    }
+
+    /**
+     * @param  ConnectionInterface $connection
+     * @param  SplQueue            $commands
+     * @return void
+     * @throws Throwable
+     */
+    protected function queuePipeline(ConnectionInterface $connection, SplQueue $commands)
+    {
+        $commandFactory = $this->getClient()->getCommandFactory();
+        $this->writeToSingleNode($connection, $commands);
+
+        foreach ($commands as $command) {
+            $response = $connection->readResponse($command);
+
+            if ($response instanceof ErrorResponseInterface) {
+                try {
+                    $connection->executeCommand($commandFactory->create('discard'));
+                } catch (CommunicationException $exception) {
+                    $exception->getConnection()->disconnect();
+                }
+
+                throw new ServerException($response->getMessage());
+            }
+        }
+    }
+
+    /**
+     * @param  ConnectionInterface $connection
+     * @param  Command             $command
+     * @return mixed
+     * @throws Throwable
+     */
+    protected function executeCommandWithRetry(ConnectionInterface $connection, CommandInterface $command)
+    {
+        $retry = $connection->getParameters()->retry;
+
+        return $retry->callWithRetry(static function () use ($connection, $command) {
+            return $connection->executeCommand($command);
+        }, static function (Throwable $e) {
+            if ($e instanceof CommunicationException) {
+                $e->getConnection()->disconnect();
+            }
+        });
     }
 }

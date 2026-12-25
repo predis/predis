@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,8 @@
 
 namespace Predis\Connection;
 
+use Predis\Retry\Retry;
+use Predis\Retry\Strategy\NoBackoff;
 use PredisTestCase;
 
 class ParametersTest extends PredisTestCase
@@ -197,9 +199,64 @@ class ParametersTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testRedisSchemeDecodesPercentEncodedUsernameAndPassword(): void
+    {
+        $parameters = Parameters::parse('redis://us%40er:p%40ss%3Aw%2Ford%25@10.10.10.10/5');
+
+        $this->assertSame('us@er', $parameters['username']);
+        $this->assertSame('p@ss:w/ord%', $parameters['password']);
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testRedisSchemeDoesNotOverridesUsernameAndPasswordInQueryStringOnEmptyAuthFragment(): void
     {
         $parameters = Parameters::parse('redis://:@10.10.10.10/5?username=predis&password=secret');
+
+        $this->assertSame('predis', $parameters['username']);
+        $this->assertSame('secret', $parameters['password']);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRedisSchemeUserInfoTakesPrecedenceOverUserAndPassInQueryString(): void
+    {
+        $parameters = Parameters::parse('redis://predis:secret@10.10.10.10/5?user=ignored&pass=ignored');
+
+        $this->assertSame('predis', $parameters['username']);
+        $this->assertSame('secret', $parameters['password']);
+        $this->assertArrayNotHasKey('user', $parameters);
+        $this->assertArrayNotHasKey('pass', $parameters);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRedisSchemeDoesNotDecodeUserAndPassInQueryStringTwice(): void
+    {
+        $parameters = Parameters::parse('redis://10.10.10.10/5?user=us%2540er&pass=p%2540ss');
+
+        $this->assertSame('us%40er', $parameters['username']);
+        $this->assertSame('p%40ss', $parameters['password']);
+        $this->assertArrayNotHasKey('user', $parameters);
+        $this->assertArrayNotHasKey('pass', $parameters);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRedisSchemeIgnoresArrayUserAndPassInQueryString(): void
+    {
+        $parameters = Parameters::parse('redis://10.10.10.10/5?user[]=predis&pass[]=secret');
+
+        $this->assertArrayNotHasKey('username', $parameters);
+        $this->assertArrayNotHasKey('password', $parameters);
+        $this->assertArrayNotHasKey('user', $parameters);
+        $this->assertArrayNotHasKey('pass', $parameters);
+
+        $parameters = Parameters::parse('redis://predis:secret@10.10.10.10/5?user[]=ignored&pass[]=ignored');
 
         $this->assertSame('predis', $parameters['username']);
         $this->assertSame('secret', $parameters['password']);
@@ -346,6 +403,17 @@ class ParametersTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testParsingURIThrowOnInvalidURIWithoutCredentialsInMessage(): void
+    {
+        $this->expectException('InvalidArgumentException');
+        $this->expectExceptionMessage('Invalid parameters URI: rediss://***@10.10.10.10:99999');
+
+        Parameters::parse('rediss://predis:s3cr/t@10.10.10.10:99999');
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testToStringWithDefaultParameters(): void
     {
         $parameters = new Parameters();
@@ -403,6 +471,17 @@ class ParametersTest extends PredisTestCase
         $this->assertSame($expected, Parameters::parse($uri));
     }
 
+    /**
+     * @group disconnected
+     */
+    public function testSetParameters(): void
+    {
+        $parameters = new Parameters();
+        $parameters->property = 'value';
+
+        $this->assertEquals('value', $parameters->property);
+    }
+
     // ******************************************************************** //
     // ---- HELPER METHODS ------------------------------------------------ //
     // ******************************************************************** //
@@ -418,6 +497,8 @@ class ParametersTest extends PredisTestCase
             'scheme' => 'tcp',
             'host' => '127.0.0.1',
             'port' => 6379,
+            'protocol' => 2,
+            'retry' => new Retry(new NoBackoff(), 0),
         ];
     }
 

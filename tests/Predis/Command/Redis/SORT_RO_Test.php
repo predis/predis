@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -13,6 +13,7 @@
 namespace Predis\Command\Redis;
 
 use Predis\Command\Argument\Server\LimitOffsetCount;
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 /**
@@ -58,6 +59,22 @@ class SORT_RO_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider listProvider
      * @param  array $listArguments
@@ -76,6 +93,20 @@ class SORT_RO_Test extends PredisCommandTestCase
         $redis->lpush(...$listArguments);
 
         $this->assertSame($expectedSortedResponse, $redis->sort_ro(...$sortArguments));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testSortItemsWithinGivenListResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->lpush('key', 2, 1);
+
+        $this->assertSame(['1', '2'], $redis->sort_ro('key'));
     }
 
     /**
@@ -227,6 +258,48 @@ class SORT_RO_Test extends PredisCommandTestCase
             'wrong sorting argument type' => [
                 ['key', null, null, [], 'wrong', false],
                 'Sorting argument accepts only: asc, desc values',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with key only' => [
+                ['key'],
+                ['prefix:key'],
+            ],
+            'with BY pattern' => [
+                ['key', 'weight_*'],
+                ['prefix:key', 'BY', 'prefix:weight_*'],
+            ],
+            'with BY pattern referencing hash field' => [
+                ['key', 'weight_*->field'],
+                ['prefix:key', 'BY', 'prefix:weight_*->field'],
+            ],
+            'with LIMIT' => [
+                ['key', null, new LimitOffsetCount(0, 1)],
+                ['prefix:key', 'LIMIT', 0, 1],
+            ],
+            'with GET patterns' => [
+                ['key', null, null, ['pattern1', 'pattern2']],
+                ['prefix:key', 'GET', 'prefix:pattern1', 'GET', 'prefix:pattern2'],
+            ],
+            'with GET # unchanged' => [
+                ['key', null, null, ['pattern1', '#']],
+                ['prefix:key', 'GET', 'prefix:pattern1', 'GET', '#'],
+            ],
+            'with GET patterns named like modifiers' => [
+                ['key', null, null, ['LIMIT', 'ALPHA']],
+                ['prefix:key', 'GET', 'prefix:LIMIT', 'GET', 'prefix:ALPHA'],
+            ],
+            'with sorting and ALPHA' => [
+                ['key', null, null, [], 'desc', true],
+                ['prefix:key', 'DESC', 'ALPHA'],
+            ],
+            'with all arguments' => [
+                ['key', 'weight_*', new LimitOffsetCount(0, 1), ['pattern1', '#', 'pattern2'], 'asc', true],
+                ['prefix:key', 'BY', 'prefix:weight_*', 'LIMIT', 0, 1, 'GET', 'prefix:pattern1', 'GET', '#', 'GET', 'prefix:pattern2', 'ASC', 'ALPHA'],
             ],
         ];
     }

@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -88,6 +88,25 @@ class KEYS_Test extends PredisCommandTestCase
         $keysAll = array_merge($keys, $keysNS);
 
         $redis = $this->getClient();
+        $redis->mset($keysAll);
+
+        $this->assertSame([], $redis->keys('nomatch:*'));
+        $this->assertSameValues(array_keys($keysNS), $redis->keys('metavar:*'));
+        $this->assertSameValues(array_keys($keysAll), $redis->keys('*'));
+        $this->assertSameValues(array_keys($keys), $redis->keys('a?a'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsArrayOfMatchingKeysResp3(): void
+    {
+        $keys = ['aaa' => 1, 'aba' => 2, 'aca' => 3];
+        $keysNS = ['metavar:foo' => 'bar', 'metavar:hoge' => 'piyo'];
+        $keysAll = array_merge($keys, $keysNS);
+
+        $redis = $this->getResp3Client();
         $redis->mset($keysAll);
 
         $this->assertSame([], $redis->keys('nomatch:*'));

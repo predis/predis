@@ -4,13 +4,15 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
 namespace Predis\Command\Redis;
+
+use Predis\Command\PrefixableCommand;
 
 /**
  * @group commands
@@ -56,6 +58,22 @@ class LCS_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider stringsProvider
      * @param  array $stringsArguments
@@ -74,6 +92,20 @@ class LCS_Test extends PredisCommandTestCase
         $redis->mset(...$stringsArguments);
 
         $this->assertSame($expectedResponse, $redis->lcs(...$functionArguments));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testReturnsLongestCommonSubsequenceFromGivenStringsResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->mset('key1', 'value1', 'key2', '2value');
+
+        $this->assertSame('value', $redis->lcs('key1', 'key2'));
     }
 
     public function argumentsProvider(): array
@@ -194,6 +226,32 @@ class LCS_Test extends PredisCommandTestCase
                 ['key1', 'value1', 'key2', '2value'],
                 ['key3', 'key4'],
                 '',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with keys only' => [
+                ['key1', 'key2'],
+                ['prefix:key1', 'prefix:key2'],
+            ],
+            'with LEN modifier' => [
+                ['key1', 'key2', true],
+                ['prefix:key1', 'prefix:key2', 'LEN'],
+            ],
+            'with IDX modifier' => [
+                ['key1', 'key2', false, true],
+                ['prefix:key1', 'prefix:key2', 'IDX'],
+            ],
+            'with all modifiers' => [
+                ['key1', 'key2', false, true, 5, true],
+                ['prefix:key1', 'prefix:key2', 'IDX', 'MINMATCHLEN', 5, 'WITHMATCHLEN'],
+            ],
+            'with keys named like modifiers' => [
+                ['IDX', 'LEN', false, true],
+                ['prefix:IDX', 'prefix:LEN', 'IDX'],
             ],
         ];
     }

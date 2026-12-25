@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -30,8 +30,8 @@ $quote = (object) [
 // Serialize object and apply LZ4 compression, then write key to Redis
 $client->set('quote', $client->pack($quote));
 
-// NOTE: In Predis v3.x serialization and compression will happen
-// automatically without the need to call `pack()` and `unpack()`
+// Normal commands, executeRaw(), pipelines and transactions leave values
+// untouched. Use pack() and unpack() explicitly when these options are enabled.
 
 // Retrieve raw binary value from Redis
 $raw = $client->get('quote');

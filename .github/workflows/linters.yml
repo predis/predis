@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - v2.**
+      - v3.**
   pull_request: null
 
 permissions: {}
@@ -23,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Check file permissions
         run: test "$(find . -type f -not -path './.git/*' -executable)" = "./bin/create-command-test"
@@ -46,7 +47,7 @@ jobs:
           tools: parallel-lint
 
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Check source code for syntax errors
         run: composer exec -- parallel-lint bin/ examples/ src/ tests/
@@ -66,15 +67,19 @@ jobs:
           coverage: none
 
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Validate Composer configuration
         run: composer validate --no-interaction --strict
 
       - name: Install dependencies
-        uses: ramsey/composer-install@v2
+        uses: ramsey/composer-install@v4
         with:
           dependency-versions: highest
+
+      # Optional dependency that cannot be part of require-dev: it does not support PHP < 8.1.
+      - name: Install OpenTelemetry API
+        run: composer require --dev --no-interaction open-telemetry/api
 
       - name: Check PSR-4 mapping
         run: composer dump-autoload --no-interaction --optimize --strict-psr
@@ -100,7 +105,7 @@ jobs:
           coverage: none
 
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Check EditorConfig configuration
         run: test -f .editorconfig
@@ -109,7 +114,7 @@ jobs:
         uses: greut/eclint-action@v0
 
       - name: Install dependencies
-        uses: ramsey/composer-install@v2
+        uses: ramsey/composer-install@v4
         with:
           dependency-versions: highest
 
@@ -129,7 +134,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Check exported files
         run: |
@@ -143,25 +148,31 @@ jobs:
           echo "EXPECTED=${EXPECTED}"
           test "${CURRENT}" = "${EXPECTED}"
 
-  spelling:
-    name: Spelling
-    needs:
-      - byte_level
-      - syntax_errors
+  changelog:
+
+    name: Changelog
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    if: >-
+      github.event_name == 'pull_request' &&
+      !contains(github.event.head_commit.message, 'nochangelog') &&
+      !contains(github.event.head_commit.message, 'no-changelog') &&
+      !contains(github.event.head_commit.message, 'no changelog') &&
+      !contains(github.event.pull_request.labels.*.name, 'no-changelog')
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v3
-
-      - name: Cache pip
-        uses: actions/cache@v3
+      - name: Checkout
+        uses: actions/checkout@v7
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-codespell
+          fetch-depth: 0
 
-      - name: Install codespell
-        run: pip install --user 'codespell>=2.2'
-
-      - name: Search for misspellings
-        run: $(python -m site --user-base)/bin/codespell
+      - name: Check for CHANGELOG entry
+        env:
+          TARGET: ${{ github.event.pull_request.base.ref }}
+        run:  |
+          FILES_CHANGED=$(git diff --name-only origin/$TARGET...HEAD | grep -E 'CHANGELOG\.md' -c)
+          if [ "$FILES_CHANGED" != "1" ]; then
+            echo "CHANGELOG.md was not updated";
+            exit 1;
+          fi;

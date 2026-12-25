@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 use UnexpectedValueException;
 
@@ -55,6 +56,22 @@ class ZMPOP_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider sortedSetsProvider
      * @param  array  $sortedSetDictionary
@@ -64,7 +81,7 @@ class ZMPOP_Test extends PredisCommandTestCase
      * @param  array  $expectedResponse
      * @param  array  $expectedModifiedSortedSet
      * @return void
-     * @requiresRedisVersion >= 7.0
+     * @requiresRedisVersion >= 7.0.0
      */
     public function testReturnsPoppedElementsFromGivenSortedSet(
         array $sortedSetDictionary,
@@ -86,7 +103,23 @@ class ZMPOP_Test extends PredisCommandTestCase
     /**
      * @group connected
      * @return void
-     * @requiresRedisVersion >= 7.0
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testReturnsPoppedElementsFromGivenSortedSetResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->zadd('test-zmpop', 1, 'member1', 2, 'member2', 3, 'member3');
+        $actualResponse = $redis->zmpop(['test-zmpop']);
+
+        $this->assertSame(['test-zmpop' => ['member1' => 1.0]], $actualResponse);
+        $this->assertSame(['member2', 'member3'], $redis->zrange('test-zmpop', 0, -1));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 7.0.0
      */
     public function testReturnsPoppedElementsFromFirstNonEmptySortedSet(): void
     {
@@ -110,7 +143,7 @@ class ZMPOP_Test extends PredisCommandTestCase
      * @param  int    $count
      * @param  string $expectedExceptionMessage
      * @return void
-     * @requiresRedisVersion >= 7.0
+     * @requiresRedisVersion >= 7.0.0
      */
     public function testThrowsExceptionOnUnexpectedValueGiven(
         array $keys,
@@ -128,7 +161,7 @@ class ZMPOP_Test extends PredisCommandTestCase
 
     /**
      * @group connected
-     * @requiresRedisVersion >= 7.0
+     * @requiresRedisVersion >= 7.0.0
      */
     public function testThrowsExceptionOnWrongType(): void
     {
@@ -213,6 +246,24 @@ class ZMPOP_Test extends PredisCommandTestCase
                 'min',
                 0,
                 'Wrong count argument value or position offset',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with default modifier and count' => [
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2', 'MIN'],
+            ],
+            'with one key' => [
+                [['key1'], 'min', 1],
+                [1, 'prefix:key1', 'MIN', 'COUNT', 1],
+            ],
+            'with multiple keys and count' => [
+                [['key1', 'key2', 'key3'], 'max', 10],
+                [3, 'prefix:key1', 'prefix:key2', 'prefix:key3', 'MAX', 'COUNT', 10],
             ],
         ];
     }

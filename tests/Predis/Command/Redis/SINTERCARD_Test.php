@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 use UnexpectedValueException;
 
@@ -58,6 +59,22 @@ class SINTERCARD_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
+    }
+
+    /**
      * @group connected
      * @dataProvider setsProvider
      * @param  array $firstSet
@@ -81,6 +98,21 @@ class SINTERCARD_Test extends PredisCommandTestCase
         $redis->sadd(...$secondSet);
 
         $this->assertSame($expectedCardinality, $redis->sintercard($keys, $limit));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testReturnsCorrectCardinalityOfGivenSetIntersectionResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->sadd('key1', 'member1', 'member2', 'member3');
+        $redis->sadd('key2', 'member1', 'member2', 'member3');
+
+        $this->assertSame(3, $redis->sintercard(['key1', 'key2']));
     }
 
     /**
@@ -188,6 +220,20 @@ class SINTERCARD_Test extends PredisCommandTestCase
             'with wrong limit argument' => [
                 [['key1'], 'wrong'],
                 'Wrong limit argument type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with keys only' => [
+                [['key1', 'key2']],
+                [2, 'prefix:key1', 'prefix:key2'],
+            ],
+            'with LIMIT' => [
+                [['key1', 'key2'], 5],
+                [2, 'prefix:key1', 'prefix:key2', 'LIMIT', 5],
             ],
         ];
     }

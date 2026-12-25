@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -12,24 +12,29 @@
 
 namespace Predis\Transaction;
 
-use Exception;
 use InvalidArgumentException;
 use Predis\ClientContextInterface;
 use Predis\ClientException;
 use Predis\ClientInterface;
 use Predis\Command\CommandInterface;
 use Predis\CommunicationException;
-use Predis\Connection\Cluster\ClusterInterface;
-use Predis\Connection\RelayConnection;
+use Predis\Connection\AggregateConnectionInterface;
 use Predis\NotSupportedException;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 use Predis\Protocol\ProtocolException;
 use Predis\Response\Error;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ServerException;
 use Predis\Response\Status as StatusResponse;
+use Predis\Transaction\Response\BypassTransactionResponse;
+use Predis\Transaction\Strategy\ConnectionStrategyResolver;
+use Predis\Transaction\Strategy\StrategyInterface;
+use Predis\Transaction\Strategy\StrategyResolverInterface;
 use Relay\Exception as RelayException;
 use Relay\Relay;
 use SplQueue;
+use Throwable;
 
 /**
  * Client-side abstraction of a Redis transaction based on MULTI / EXEC.
@@ -48,16 +53,56 @@ class MultiExec implements ClientContextInterface
     protected $modeCAS = false;
 
     /**
-     * @param ClientInterface $client  Client instance used by the transaction.
-     * @param array           $options Initialization options.
+     * TRUE while execute() is measuring the transaction.
+     *
+     * @var bool
      */
-    public function __construct(ClientInterface $client, array $options = null)
+    private $measured = false;
+
+    /**
+     * @var StrategyInterface
+     */
+    protected $connectionStrategy;
+
+    /**
+     * @var array<string, mixed>|null
+     */
+    private $metricAttributes;
+
+    /**
+     * Returns the custom metric attributes of the client, read once.
+     *
+     * @return array<string, mixed>
+     */
+    private function getMetricAttributes(): array
     {
+        return $this->metricAttributes
+            ?? $this->metricAttributes = OTelConfig::clientAttributes($this->client->getOptions());
+    }
+
+    /**
+     * @param  ClientInterface       $client  Client instance used by the transaction.
+     * @param  array|null            $options Initialization options.
+     * @throws NotSupportedException
+     */
+    public function __construct(
+        ClientInterface $client,
+        ?array $options = null,
+        ?StrategyResolverInterface $strategyResolver = null
+    ) {
         $this->assertClient($client);
 
         $this->client = $client;
         $this->state = new MultiExecState();
 
+        if (null === $strategyResolver) {
+            $strategyResolver = new ConnectionStrategyResolver();
+        }
+
+        $this->connectionStrategy = $strategyResolver->resolve(
+            $client->getConnection(),
+            $this->state
+        );
         $this->configure($client, $options ?: []);
         $this->reset();
     }
@@ -72,12 +117,6 @@ class MultiExec implements ClientContextInterface
      */
     private function assertClient(ClientInterface $client)
     {
-        if ($client->getConnection() instanceof ClusterInterface) {
-            throw new NotSupportedException(
-                'Cannot initialize a MULTI/EXEC transaction over cluster connections.'
-            );
-        }
-
         if (!$client->getCommandFactory()->supports('MULTI', 'EXEC', 'DISCARD')) {
             throw new NotSupportedException(
                 'MULTI, EXEC and DISCARD are not supported by the current command factory.'
@@ -130,6 +169,8 @@ class MultiExec implements ClientContextInterface
             return;
         }
 
+        $this->assertNotAborted();
+
         if ($this->modeCAS) {
             $this->state->flag(MultiExecState::CAS);
         }
@@ -142,7 +183,7 @@ class MultiExec implements ClientContextInterface
         $discarded = $this->state->isDiscarded();
 
         if (!$cas || ($cas && $discarded)) {
-            $this->call('MULTI');
+            $this->connectionStrategy->initializeTransaction();
 
             if ($discarded) {
                 $this->state->unflag(MultiExecState::CAS);
@@ -169,41 +210,37 @@ class MultiExec implements ClientContextInterface
     }
 
     /**
-     * Executes a Redis command bypassing the transaction logic.
+     * Reads entries from one or multiple streams.
      *
-     * @param string $commandID Command ID.
-     * @param array  $arguments Arguments for the command.
+     * @deprecated Use xread_v4() instead. Public API will be changed in the next major version.
      *
-     * @return mixed
-     * @throws ServerException
+     * @param  int|null    $count   Maximum number of entries per stream
+     * @param  int|null    $block   Milliseconds to block waiting for new entries
+     * @param  array|null  $streams Stream keys to read from
+     * @param  string      ...$id   Last-seen ID per stream
+     * @return $this|mixed
      */
-    protected function call($commandID, array $arguments = [])
+    public function xread($count = null, $block = null, ?array $streams = null, ...$id)
     {
-        try {
-            $response = $this->client->executeCommand(
-                $this->client->createCommand($commandID, $arguments)
-            );
-        } catch (ServerException $exception) {
-            if (!$this->client->getConnection() instanceof RelayConnection) {
-                throw $exception;
-            }
+        return $this->__call('xread', func_get_args());
+    }
 
-            if (strcasecmp($commandID, 'EXEC') != 0) {
-                throw $exception;
-            }
-
-            if (!strpos($exception->getMessage(), 'RELAY_ERR_REDIS')) {
-                throw $exception;
-            }
-
-            return null;
-        }
-
-        if ($response instanceof ErrorResponseInterface) {
-            throw new ServerException($response->getMessage());
-        }
-
-        return $response;
+    /**
+     * Reads entries from one or multiple streams as part of a consumer group.
+     *
+     * @deprecated Use xreadgroup_claim() instead. Public API will be changed in the next major version.
+     *
+     * @param  string      $group      Consumer-group name
+     * @param  string      $consumer   Consumer name
+     * @param  int|null    $count      Maximum number of entries per stream
+     * @param  int|null    $blockMs    Milliseconds to block waiting for new entries
+     * @param  bool        $noAck      Do not add entries to the pending entries list
+     * @param  string      ...$keyOrId Stream keys followed by one ID per stream
+     * @return $this|mixed
+     */
+    public function xreadgroup($group, $consumer, $count = null, $blockMs = null, $noAck = false, ...$keyOrId)
+    {
+        return $this->__call('xreadgroup', func_get_args());
     }
 
     /**
@@ -217,22 +254,80 @@ class MultiExec implements ClientContextInterface
      */
     public function executeCommand(CommandInterface $command)
     {
-        $this->initialize();
+        $collector = ObservabilityInstance::getInstance()->getCollector();
 
-        if ($this->state->isCAS()) {
-            return $this->client->executeCommand($command);
+        // A callback given to execute() runs inside its measurement, which counts the error.
+        if ($collector === null || $this->measured) {
+            return $this->queueCommand($command);
         }
 
-        $response = $this->client->getConnection()->executeCommand($command);
+        // With the fluent interface MULTI and the queued commands are sent before execute().
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            return $collector->countErrors($this->client->getConnection(), function () use ($command) {
+                return $this->queueCommand($command);
+            });
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
+    }
+
+    /**
+     * Runs the callback as the client of the transaction, so that what is recorded meanwhile
+     * carries its custom attributes.
+     *
+     * @param  callable $callback
+     * @return mixed
+     */
+    private function asClient(callable $callback)
+    {
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            return $callback();
+        }
+
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            return $callback();
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
+    }
+
+    /**
+     * @param  CommandInterface          $command
+     * @return $this|mixed
+     * @throws AbortedMultiExecException
+     * @throws CommunicationException
+     */
+    protected function queueCommand(CommandInterface $command)
+    {
+        $this->initialize();
+
+        $response = $this->connectionStrategy->executeCommand($command);
+
+        if ($response instanceof BypassTransactionResponse) {
+            return $response->getResponse();
+        }
 
         if ($response instanceof StatusResponse && $response == 'QUEUED') {
             $this->commands->enqueue($command);
         } elseif ($response instanceof Relay) {
             $this->commands->enqueue($command);
         } elseif ($response instanceof ErrorResponseInterface) {
-            throw new AbortedMultiExecException($this, $response->getMessage());
+            if (!$this->state->isExecuting() && !$this->state->isCAS()) {
+                $this->abortQueuedTransaction();
+                $this->state->flag(MultiExecState::ABORTED);
+            }
+
+            throw new AbortedMultiExecException(
+                $this, $response->getMessage(), 0, new ServerException($response->getMessage())
+            );
         } else {
-            $this->onProtocolError('The server did not return a +QUEUED status response.');
+            $this->onProtocolError('The server did not return a +QUEUED status response.', $command);
         }
 
         return $this;
@@ -253,29 +348,41 @@ class MultiExec implements ClientContextInterface
             throw new NotSupportedException('WATCH is not supported by the current command factory.');
         }
 
+        $this->assertNotAborted();
+
         if ($this->state->isWatchAllowed()) {
             throw new ClientException('Sending WATCH after MULTI is not allowed.');
         }
 
-        $response = $this->call('WATCH', is_array($keys) ? $keys : [$keys]);
+        // Build WATCH through the command factory, so that its processors (such as
+        // the key prefix) apply to the watched keys as they do to other commands.
+        $keys = $this->client->createCommand('WATCH', is_array($keys) ? $keys : [$keys])->getArguments();
+
+        $response = $this->asClient(function () use ($keys) {
+            return $this->connectionStrategy->watch($keys);
+        });
         $this->state->flag(MultiExecState::WATCH);
 
         return $response;
     }
 
     /**
-     * Finalizes the transaction by executing MULTI on the server.
+     * Finalizes the transaction by executing MULTI on the server. CAS mode ends
+     * only once MULTI succeeds: when Redis rejects it, the connection stays out
+     * of MULTI and keeps watching its keys.
      *
      * @return MultiExec
      */
     public function multi()
     {
-        if ($this->state->check(MultiExecState::INITIALIZED | MultiExecState::CAS)) {
-            $this->state->unflag(MultiExecState::CAS);
-            $this->call('MULTI');
-        } else {
+        $this->asClient(function () {
             $this->initialize();
-        }
+
+            if ($this->state->isCAS()) {
+                $this->connectionStrategy->multi();
+                $this->state->unflag(MultiExecState::CAS);
+            }
+        });
 
         return $this;
     }
@@ -294,8 +401,19 @@ class MultiExec implements ClientContextInterface
             );
         }
 
+        if ($this->state->isAborted()) {
+            return $this;
+        }
+
         $this->state->unflag(MultiExecState::WATCH);
-        $this->__call('UNWATCH', []);
+
+        if ($this->state->isInitialized() && !$this->state->isCAS()) {
+            $this->__call('UNWATCH', []);
+        } else {
+            $this->asClient(function () {
+                $this->connectionStrategy->unwatch();
+            });
+        }
 
         return $this;
     }
@@ -308,12 +426,28 @@ class MultiExec implements ClientContextInterface
      */
     public function discard()
     {
-        if ($this->state->isInitialized()) {
-            $this->call($this->state->isCAS() ? 'UNWATCH' : 'DISCARD');
+        $this->state->unflag(MultiExecState::ABORTED);
 
-            $this->reset();
-            $this->state->flag(MultiExecState::DISCARDED);
-        }
+        $this->asClient(function () {
+            if ($this->state->isInitialized()) {
+                try {
+                    if ($this->state->isCAS()) {
+                        $this->connectionStrategy->unwatch();
+                    } else {
+                        $this->connectionStrategy->discard();
+                    }
+                } finally {
+                    $this->reset();
+                    $this->state->flag(MultiExecState::DISCARDED);
+                }
+            } elseif ($this->state->isWatching()) {
+                try {
+                    $this->connectionStrategy->unwatch();
+                } finally {
+                    $this->reset();
+                }
+            }
+        });
 
         return $this;
     }
@@ -350,14 +484,14 @@ class MultiExec implements ClientContextInterface
             }
 
             if (!$this->commands->isEmpty()) {
-                $this->discard();
+                $this->abortQueuedTransaction();
 
                 throw new ClientException(
                     'Cannot execute a transaction block after using fluent interface.'
                 );
             }
         } elseif ($this->attempts) {
-            $this->discard();
+            $this->abortQueuedTransaction();
 
             throw new ClientException(
                 'Automatic retries are supported only when a callable block is provided.'
@@ -377,6 +511,45 @@ class MultiExec implements ClientContextInterface
      */
     public function execute($callable = null)
     {
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            return $this->executeTransaction($callable);
+        }
+
+        // What is recorded while the transaction runs carries the custom attributes of its client.
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            if (!$collector->tracksOperation('MULTI')) {
+                return $this->executeTransaction($callable);
+            }
+
+            $this->measured = true;
+
+            return $collector->measureOperation(
+                'MULTI',
+                $this->client->getConnection(),
+                function () use ($callable) {
+                    return $this->executeTransaction($callable);
+                }
+            );
+        } finally {
+            $this->measured = false;
+            $collector->setClientAttributes($outer);
+        }
+    }
+
+    /**
+     * @param  mixed                     $callable Optional callback for execution.
+     * @return array|null
+     * @throws CommunicationException
+     * @throws AbortedMultiExecException
+     * @throws ServerException
+     */
+    protected function executeTransaction($callable)
+    {
+        $this->assertNotAborted();
         $this->checkBeforeExecution($callable);
 
         $execResponse = null;
@@ -388,14 +561,31 @@ class MultiExec implements ClientContextInterface
             }
 
             if ($this->commands->isEmpty()) {
-                if ($this->state->isWatching()) {
-                    $this->discard();
+                if ($this->state->isWatching() || ($this->state->isInitialized() && !$this->state->isCAS())) {
+                    $this->abortQueuedTransaction();
                 }
 
                 return;
             }
 
-            $execResponse = $this->call('EXEC');
+            try {
+                $execResponse = $this->connectionStrategy->executeTransaction();
+            } catch (ServerException $exception) {
+                $this->reset();
+
+                throw $exception;
+            }
+
+            $commands = $this->commands;
+            $this->reset();
+
+            // A cluster transaction queues its commands client-side, so the
+            // one rejected by the server is only known once it runs.
+            if ($execResponse instanceof ErrorResponseInterface) {
+                throw new AbortedMultiExecException(
+                    $this, $execResponse->getMessage(), 0, new ServerException($execResponse->getMessage())
+                );
+            }
 
             // The additional `false` check is needed for Relay,
             // let's hope it won't break anything
@@ -406,7 +596,11 @@ class MultiExec implements ClientContextInterface
                     );
                 }
 
-                $this->reset();
+                if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+                    $collector->recordRetry(new AbortedMultiExecException(
+                        $this, 'The current transaction has been aborted by the server.'
+                    ));
+                }
 
                 continue;
             }
@@ -415,11 +609,11 @@ class MultiExec implements ClientContextInterface
         } while ($attempts-- > 0);
 
         $response = [];
-        $commands = $this->commands;
         $size = count($execResponse);
+        $protocolVersion = $this->client->getConnection()->getParameters()->protocol;
 
         if ($size !== count($commands)) {
-            $this->onProtocolError('EXEC returned an unexpected number of response items.');
+            $this->onProtocolError('EXEC returned an unexpected number of response items.', $commands->bottom());
         }
 
         for ($i = 0; $i < $size; ++$i) {
@@ -439,7 +633,11 @@ class MultiExec implements ClientContextInterface
                 continue;
             }
 
-            $response[$i] = $commands->dequeue()->parseResponse($cmdResponse);
+            if ($protocolVersion === 2) {
+                $response[$i] = $commands->dequeue()->parseResponse($cmdResponse);
+            } else {
+                $response[$i] = $commands->dequeue()->parseResp3Response($cmdResponse);
+            }
         }
 
         return $response;
@@ -462,10 +660,8 @@ class MultiExec implements ClientContextInterface
             call_user_func($callable, $this);
         } catch (CommunicationException $exception) {
             // NOOP
-        } catch (ServerException $exception) {
-            // NOOP
-        } catch (Exception $exception) {
-            $this->discard();
+        } catch (Throwable $exception) {
+            $this->abortQueuedTransaction();
         }
 
         $this->state->unflag(MultiExecState::INSIDEBLOCK);
@@ -476,17 +672,47 @@ class MultiExec implements ClientContextInterface
     }
 
     /**
+     * Discards the transaction, keeping the error that aborted it rather than
+     * one from DISCARD. When DISCARD fails, the connection strategy closes the
+     * connection, so that it cannot stay in MULTI.
+     */
+    private function abortQueuedTransaction(): void
+    {
+        try {
+            $this->discard();
+        } catch (Throwable $exception) {
+        }
+    }
+
+    /**
+     * Prevents commands queued after a failed one from running as a new
+     * transaction, unless discard() is called first.
+     *
+     * @throws AbortedMultiExecException
+     */
+    private function assertNotAborted(): void
+    {
+        if ($this->state->isAborted()) {
+            throw new AbortedMultiExecException(
+                $this, 'The transaction has already been aborted, call discard() to start a new one.'
+            );
+        }
+    }
+
+    /**
      * Helper method for protocol errors encountered inside the transaction.
      *
-     * @param string $message Error message.
+     * @param string           $message Error message.
+     * @param CommandInterface $command Command sent to the connection holding the transaction.
      */
-    private function onProtocolError($message)
+    private function onProtocolError($message, CommandInterface $command)
     {
-        // Since a MULTI/EXEC block cannot be initialized when using aggregate
-        // connections we can safely assume that Predis\Client::getConnection()
-        // will return a Predis\Connection\NodeConnectionInterface instance.
-        CommunicationException::handle(new ProtocolException(
-            $this->client->getConnection(), $message
-        ));
+        $connection = $this->client->getConnection();
+
+        if ($connection instanceof AggregateConnectionInterface) {
+            $connection = $connection->getConnectionByCommand($command);
+        }
+
+        CommunicationException::handle(new ProtocolException($connection, $message));
     }
 }

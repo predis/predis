@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -50,6 +50,21 @@ class ZUNION_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        $command = $this->getCommand();
+        $command->setArguments([['key1', 'key2'], [1, 2], 'min', true]);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame(
+            [2, 'prefix:key1', 'prefix:key2', 'WEIGHTS', 1, 2, 'AGGREGATE', 'MIN', 'WITHSCORES'],
+            $command->getArguments()
+        );
+    }
+
+    /**
      * @group connected
      * @dataProvider sortedSetsProvider
      * @param  array  $firstSortedSet
@@ -82,6 +97,46 @@ class ZUNION_Test extends PredisCommandTestCase
         );
 
         $this->assertEquals($expectedResponse, $actualResponse);
+    }
+
+    /**
+     * @group connected
+     * @group relay-resp3
+     * @return void
+     * @requiresRedisVersion >= 8.7.2
+     */
+    public function testReturnsUnionValuesWithCountAggregate(): void
+    {
+        $redis = $this->getClient();
+
+        $redis->zadd('test-zunion1', 1, 'member1', 2, 'member2', 3, 'member3');
+        $redis->zadd('test-zunion2', 1, 'member1', 2, 'member2');
+
+        $actualResponse = $redis->zunion(
+            ['test-zunion1', 'test-zunion2'],
+            [],
+            'count',
+            true
+        );
+
+        $this->assertSame(['member3' => '1', 'member1' => '2', 'member2' => '2'], $actualResponse);
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 6.2.0
+     */
+    public function testReturnsIntersectedValuesOnSortedSetsResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->zadd('test-zunion1', 1, 'member1', 2, 'member2', 3, 'member3');
+        $redis->zadd('test-zunion2', 1, 'member1', 2, 'member2');
+
+        $actualResponse = $redis->zunion(['test-zunion1', 'test-zunion2']);
+
+        $this->assertSame(['member1', 'member3', 'member2'], $actualResponse);
     }
 
     /**
@@ -146,6 +201,10 @@ class ZUNION_Test extends PredisCommandTestCase
                 [['key1', 'key2'], [1, 2], 'min', true],
                 [2, 'key1', 'key2', 'WEIGHTS', 1, 2, 'AGGREGATE', 'MIN', 'WITHSCORES'],
             ],
+            'with count aggregate' => [
+                [['key1', 'key2'], [], 'count'],
+                [2, 'key1', 'key2', 'AGGREGATE', 'COUNT'],
+            ],
         ];
     }
 
@@ -209,7 +268,7 @@ class ZUNION_Test extends PredisCommandTestCase
                 [],
                 'wrong',
                 false,
-                'Aggregate argument accepts only: min, max, sum values',
+                'Aggregate argument accepts only: min, max, sum, count values',
             ],
         ];
     }

@@ -4,23 +4,25 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
+use PHPUnit\AssertSameWithPrecisionConstraint;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\OneOfConstraint;
 use PHPUnit\Util\Test as TestUtil;
 use Predis\Client;
 use Predis\Command;
+use Predis\Command\Processor\KeyPrefixProcessor;
 use Predis\Connection;
 
 /**
  * Base test case class for the Predis test suite.
  */
-abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
+abstract class PredisTestCase extends PHPUnit\Framework\TestCase
 {
     protected $redisServerVersion;
     protected $redisJsonVersion;
@@ -73,7 +75,7 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
      *
      * @return RedisCommandConstraint
      */
-    public function isRedisCommand($command = null, array $arguments = null): RedisCommandConstraint
+    public function isRedisCommand($command = null, ?array $arguments = null): RedisCommandConstraint
     {
         return new RedisCommandConstraint($command, $arguments);
     }
@@ -132,10 +134,24 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * Asserts that two values (of the same type) have the same values with given precision.
+     *
+     * @param  mixed  $expected  Expected value
+     * @param  mixed  $actual    Actual value
+     * @param  int    $precision Precision value should be round to
+     * @param  string $message   Optional assertion message
+     * @return void
+     */
+    public function assertSameWithPrecision($expected, $actual, int $precision = 0, string $message = ''): void
+    {
+        $this->assertThat($actual, new AssertSameWithPrecisionConstraint($expected, $precision), $message);
+    }
+
+    /**
      * Asserts that a string matches a given regular expression.
      *
      * @throws ExpectationFailedException
-     * @throws \SebastianBergmann\RecursionContext\InvalidArgumentException
+     * @throws SebastianBergmann\RecursionContext\InvalidArgumentException
      */
     public static function assertMatchesRegularExpression(string $pattern, string $string, $message = ''): void
     {
@@ -153,11 +169,33 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
      */
     protected function getDefaultParametersArray(): array
     {
+        if ($this->isClusterTest()) {
+            return $this->prepareClusterEndpoints();
+        }
+
+        if ($this->isSentinelTest()) {
+            return $this->prepareSentinelEndpoints();
+        }
+
+        $password = getenv('REDIS_PASSWORD') ?: constant('REDIS_PASSWORD');
+
+        if ($this->isStackTest()) {
+            $port = getenv('REDIS_STACK_SERVER_PORT');
+        } elseif ($this->isUnprotectedTest()) {
+            $port = constant('REDIS_UNPROTECTED_SERVER_PORT');
+            $password = '';
+        } elseif ($this->isSSLTest()) {
+            $port = getenv('REDIS_SSL_PORT');
+        } else {
+            $port = constant('REDIS_SERVER_PORT');
+        }
+
         return [
-            'scheme' => 'tcp',
+            'scheme' => $this->isSSLTest() ? 'tls' : 'tcp',
             'host' => constant('REDIS_SERVER_HOST'),
-            'port' => constant('REDIS_SERVER_PORT'),
+            'port' => $port,
             'database' => constant('REDIS_SERVER_DBNUM'),
+            'password' => $password,
         ];
     }
 
@@ -224,18 +262,71 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
      *
      * @return Client
      */
-    protected function createClient(array $parameters = null, array $options = null, ?bool $flushdb = true): Client
+    public function createClient(?array $parameters = null, ?array $options = null, ?bool $flushdb = true): Client
     {
+        $this->skipWhenRelayIsUnavailable();
+
         $parameters = array_merge(
             $this->getDefaultParametersArray(),
             $parameters ?: []
         );
 
+        $commandsFactory = $this->getCommandFactory();
+
+        if (null !== $options && array_key_exists('prefix', $options)) {
+            $commandsFactory->setProcessor(new KeyPrefixProcessor($options['prefix']));
+        }
+
         $options = array_merge(
-            ['commands' => $this->getCommandFactory()],
+            ['commands' => $commandsFactory],
             $options ?: [],
             getenv('USE_RELAY') ? ['connections' => 'relay'] : []
         );
+
+        if ($this->isClusterTest()) {
+            $options = array_merge(
+                [
+                    'cluster' => 'redis',
+                ],
+                $options
+            );
+
+            if ($this->isSSLTest()) {
+                $options = $options + [
+                    'parameters' => [
+                        'ssl' => [
+                            'cafile' => getenv('CLUSTER_CA_CERT_PATH'),
+                            'local_cert' => getenv('CLUSTER_LOCAL_CERT_PATH'),
+                            'local_pk' => getenv('CLUSTER_LOCAL_PK_PATH'),
+                            'verify_peer' => true,
+                            'verify_peer_name' => false,
+                            'allow_self_signed' => false,
+                        ],
+                    ],
+                ];
+            }
+        } elseif ($this->isSentinelTest()) {
+            $options = array_merge(
+                [
+                    'replication' => 'sentinel',
+                    'service' => constant('REDIS_SENTINEL_SERVICE'),
+                ],
+                $options
+            );
+        } else {
+            if ($this->isSSLTest()) {
+                $parameters = $parameters + [
+                    'ssl' => [
+                        'cafile' => getenv('STANDALONE_CA_CERT_PATH'),
+                        'local_cert' => getenv('STANDALONE_LOCAL_CERT_PATH'),
+                        'local_pk' => getenv('STANDALONE_LOCAL_PK_PATH'),
+                        'verify_peer' => true,
+                        'verify_peer_name' => false,
+                        'allow_self_signed' => false,
+                    ],
+                ];
+            }
+        }
 
         $client = new Client($parameters, $options);
         $client->connect();
@@ -243,6 +334,71 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
         if ($flushdb) {
             $client->flushdb();
         }
+
+        return $client;
+    }
+
+    /**
+     * Marks the current test as skipped when the suite runs using Relay but the
+     * extension is not loaded, e.g. on PHP versions without a Relay build.
+     */
+    protected function skipWhenRelayIsUnavailable(): void
+    {
+        if (getenv('USE_RELAY') && !extension_loaded('relay')) {
+            $this->markTestSkipped('Test requires the "relay" extension.');
+        }
+    }
+
+    /**
+     * Creates a client for version checking without SSL configuration.
+     * This is used to check Redis version before attempting SSL connection.
+     *
+     * @return Client
+     */
+    protected function createClientForVersionCheck(): Client
+    {
+        $this->skipWhenRelayIsUnavailable();
+
+        // For SSL tests, temporarily override to use non-SSL configuration
+        $isSSL = $this->isSSLTest();
+        $isCluster = $this->isClusterTest();
+        $isSentinel = $this->isSentinelTest();
+
+        if ($isSSL && $isCluster) {
+            // For cluster SSL tests, use non-SSL cluster endpoints
+            $endpoints = explode(',', constant('REDIS_CLUSTER_ENDPOINTS'));
+            $parameters = array_map(static function (string $elem) {
+                return 'tcp://' . $elem;
+            }, $endpoints);
+        } elseif ($isSSL) {
+            // For standalone SSL tests, use non-SSL port
+            $parameters = [
+                'scheme' => 'tcp',
+                'host' => constant('REDIS_SERVER_HOST'),
+                'port' => constant('REDIS_SERVER_PORT'),
+                'database' => constant('REDIS_SERVER_DBNUM'),
+                'password' => getenv('REDIS_PASSWORD') ?: constant('REDIS_PASSWORD'),
+            ];
+        } else {
+            // For non-SSL tests, use default parameters
+            $parameters = $this->getDefaultParametersArray();
+        }
+
+        $commandsFactory = $this->getCommandFactory();
+        $options = array_merge(
+            ['commands' => $commandsFactory],
+            getenv('USE_RELAY') ? ['connections' => 'relay'] : []
+        );
+
+        if ($isCluster) {
+            $options['cluster'] = 'redis';
+        } elseif ($isSentinel) {
+            $options['replication'] = 'sentinel';
+            $options['service'] = constant('REDIS_SENTINEL_SERVICE');
+        }
+
+        $client = new Client($parameters, $options);
+        $client->connect();
 
         return $client;
     }
@@ -267,7 +423,7 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
         if (!is_a($interface, '\Predis\Connection\NodeConnectionInterface', true)) {
             $method = __METHOD__;
 
-            throw new \InvalidArgumentException(
+            throw new InvalidArgumentException(
                 "Argument `\$interface` for $method() expects a type implementing Predis\Connection\NodeConnectionInterface"
             );
         }
@@ -324,7 +480,9 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
         if (isset($this->info)) {
             $info = $this->info;
         } else {
-            $client = $this->createClient(null, null, true);
+            // For SSL tests, connect to non-SSL port to check version first
+            // This prevents connection failures on Redis < 7.2.0 which doesn't support SSL
+            $client = $this->createClientForVersionCheck();
             $info = array_change_key_case($client->info());
             $this->info = $info;
         }
@@ -336,7 +494,7 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
             // Redis < 2.6
             $version = $info['redis_version'];
         } else {
-            $client = $this->createClient(null, null, true);
+            $client = $this->createClientForVersionCheck();
             $connection = $client->getConnection();
             throw new RuntimeException("Unable to retrieve a valid server info payload from $connection");
         }
@@ -395,7 +553,7 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
      * decorates test methods while the version of the Redis server used to run
      * integration tests is retrieved directly from the server by using `INFO`.
      *
-     * @throws \PHPUnit\Framework\SkippedTestError When the required Redis server version is not met
+     * @throws PHPUnit\Framework\SkippedTestError When the required Redis server version is not met
      */
     protected function checkRequiredRedisServerVersion(): void
     {
@@ -449,8 +607,8 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
         }
 
         if (!$this->isSatisfiedRedisModuleVersion($reqVersion, $module)) {
-            $redisModuleVersion = $this->getRedisModuleVersion($module);
-            $module = strtoupper($module);
+            $redisModuleVersion = $this->getRedisModuleVersion($this->modulesMapping[$module]['name']);
+            $redisModuleVersion = str_replace('0', '.', $redisModuleVersion);
 
             $this->markTestSkipped(
                 "Test requires a Redis $module module >= $reqVersion but target module is $redisModuleVersion"
@@ -466,9 +624,9 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
     protected function isSatisfiedRedisModuleVersion(string $versionToCheck, string $module): bool
     {
         $currentVersion = $this->getRedisModuleVersion($this->modulesMapping[$module]['name']);
-        $versionToCheck = str_replace('.', '0', $versionToCheck);
+        $versionToCheck = str_replace('.', '', $versionToCheck);
 
-        return $currentVersion >= (int) $versionToCheck;
+        return (int) $currentVersion >= (int) $versionToCheck;
     }
 
     /**
@@ -487,13 +645,7 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
             $this->info = $info;
         }
 
-        if (isset($info['modules'][$module]['ver'])) {
-            $this->redisJsonVersion = $info['modules'][$module]['ver'];
-
-            return $info['modules'][$module]['ver'];
-        }
-
-        return '0';
+        return $info['modules'][$module]['ver'] ?? '0';
     }
 
     /**
@@ -536,5 +688,141 @@ abstract class PredisTestCase extends \PHPUnit\Framework\TestCase
         if (getenv('GITHUB_ACTIONS') || getenv('TRAVIS')) {
             $this->markTestSkipped($message);
         }
+    }
+
+    /**
+     * Check annotations if it's matches to cluster test scenario.
+     *
+     * @return bool
+     */
+    protected function isClusterTest(): bool
+    {
+        $annotations = TestUtil::parseTestMethodAnnotations(
+            get_class($this),
+            $this->getName(false)
+        );
+
+        $annotationExists = isset($annotations['method']['requiresRedisVersion']);
+
+        if (!$annotationExists) {
+            foreach ($this->modulesMapping as $module => $configuration) {
+                if (isset($annotations['method'][$configuration['annotation']])) {
+                    $annotationExists = true;
+                }
+            }
+        }
+
+        return $annotationExists
+            && isset($annotations['method']['group'])
+            && in_array('connected', $annotations['method']['group'], true)
+            && in_array('cluster', $annotations['method']['group'], true);
+    }
+
+    /**
+     * Check annotations if it's matches to SSL test scenario.
+     *
+     * @return bool
+     */
+    protected function isSSLTest(): bool
+    {
+        $annotations = TestUtil::parseTestMethodAnnotations(
+            get_class($this),
+            $this->getName(false)
+        );
+
+        $annotationExists = isset($annotations['method']['requiresRedisVersion']);
+
+        if (!$annotationExists) {
+            foreach ($this->modulesMapping as $module => $configuration) {
+                if (isset($annotations['method'][$configuration['annotation']])) {
+                    $annotationExists = true;
+                }
+            }
+        }
+
+        return $annotationExists
+            && isset($annotations['method']['group'])
+            && in_array('connected', $annotations['method']['group'], true)
+            && in_array('ssl', $annotations['method']['group'], true);
+    }
+
+    /**
+     * Check annotations if it's matches to stack test scenario.
+     *
+     * @return bool
+     */
+    protected function isStackTest(): bool
+    {
+        $annotations = TestUtil::parseTestMethodAnnotations(
+            get_class($this),
+            $this->getName(false)
+        );
+
+        return isset($annotations['class']['group'])
+        && in_array('realm-stack', $annotations['class']['group'], true);
+    }
+
+    /**
+     * Check annotations if it's matches to unprotected test scenario.
+     *
+     * @return bool
+     */
+    protected function isUnprotectedTest(): bool
+    {
+        $annotations = TestUtil::parseTestMethodAnnotations(
+            get_class($this),
+            $this->getName(false)
+        );
+
+        return isset($annotations['method']['group'])
+            && in_array('unprotected', $annotations['method']['group'], true);
+    }
+
+    /**
+     * Check annotations if it's matches to sentinel test scenario.
+     *
+     * @return bool
+     */
+    protected function isSentinelTest(): bool
+    {
+        $annotations = TestUtil::parseTestMethodAnnotations(
+            get_class($this),
+            $this->getName(false)
+        );
+
+        return isset($annotations['method']['group'])
+            && in_array('sentinel', $annotations['method']['group'], true);
+    }
+
+    /**
+     * Parse comma-separated cluster endpoints and convert them into tcp strings.
+     *
+     * @return array
+     */
+    protected function prepareClusterEndpoints(): array
+    {
+        $endpoints = explode(
+            ',',
+            constant($this->isSSLTest() ? 'SSL_REDIS_CLUSTER_ENDPOINTS' : 'REDIS_CLUSTER_ENDPOINTS')
+        );
+        $scheme = $this->isSSLTest() ? 'tls' : 'tcp';
+
+        return array_map(static function (string $elem) use ($scheme) {
+            return "{$scheme}://" . $elem;
+        }, $endpoints);
+    }
+
+    /**
+     * Parse comma-separated sentinel endpoints and convert them into tcp strings.
+     *
+     * @return array
+     */
+    protected function prepareSentinelEndpoints(): array
+    {
+        $endpoints = explode(',', constant('REDIS_SENTINEL_ENDPOINTS'));
+
+        return array_map(static function (string $elem) {
+            return "tcp://{$elem}";
+        }, $endpoints);
     }
 }

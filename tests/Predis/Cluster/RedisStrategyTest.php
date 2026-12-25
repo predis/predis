@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -13,21 +13,12 @@
 namespace Predis\Cluster;
 
 use PHPUnit\Framework\MockObject\MockObject;
-use Predis\Command\CommandInterface;
+use Predis\Command\Argument\Geospatial\ByRadius;
+use Predis\Command\Argument\Geospatial\FromMember;
 use PredisTestCase;
 
 class RedisStrategyTest extends PredisTestCase
 {
-    /**
-     * @var MockObject|CommandInterface
-     */
-    private $mockCommand;
-
-    protected function setUp(): void
-    {
-        $this->mockCommand = $this->createMock(CommandInterface::class);
-    }
-
     /**
      * @group disconnected
      */
@@ -76,18 +67,20 @@ class RedisStrategyTest extends PredisTestCase
     public function testFirstKeyCommands(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArgument')
-            ->with(0)
-            ->willReturn('key');
+        $commands = $this->getCommandFactory();
+        $arguments = ['key'];
 
         foreach ($this->getExpectedCommands('keys-first') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
+            if ($commandID === 'ARLASTITEMS') {
+                $arguments[] = 10;
+            }
 
-            $this->assertNotNull($strategy->getSlot($this->mockCommand), $commandID);
+            if ($commandID === 'ARSCAN') {
+                $arguments[] = 11;
+            }
+
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
         }
     }
 
@@ -97,17 +90,12 @@ class RedisStrategyTest extends PredisTestCase
     public function testAllKeysCommandsWithOneKey(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key']);
+        $commands = $this->getCommandFactory();
+        $arguments = ['key'];
 
         foreach ($this->getExpectedCommands('keys-all') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
-
-            $this->assertNotNull($strategy->getSlot($this->mockCommand), $commandID);
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
         }
     }
 
@@ -117,17 +105,12 @@ class RedisStrategyTest extends PredisTestCase
     public function testAllKeysCommandsWithMoreKeys(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key1', 'key2']);
+        $commands = $this->getCommandFactory();
+        $arguments = ['key1', 'key2'];
 
         foreach ($this->getExpectedCommands('keys-all') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
-
-            $this->assertNull($strategy->getSlot($this->mockCommand), $commandID);
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNull($strategy->getSlot($command), $commandID);
         }
     }
 
@@ -137,17 +120,12 @@ class RedisStrategyTest extends PredisTestCase
     public function testInterleavedKeysCommandsWithOneKey(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key:1', 'value1']);
+        $commands = $this->getCommandFactory();
+        $arguments = ['key:1', 'value1'];
 
         foreach ($this->getExpectedCommands('keys-interleaved') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
-
-            $this->assertNotNull($strategy->getSlot($this->mockCommand), $commandID);
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
         }
     }
 
@@ -157,17 +135,27 @@ class RedisStrategyTest extends PredisTestCase
     public function testInterleavedKeysCommandsWithMoreKeys(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key:1', 'value1', 'key:2', 'value2']);
+        $commands = $this->getCommandFactory();
+        $arguments = ['key:1', 'value1', 'key:2', 'value2'];
 
         foreach ($this->getExpectedCommands('keys-interleaved') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
 
-            $this->assertNull($strategy->getSlot($this->mockCommand), $commandID);
+    /**
+     * @group disconnected
+     */
+    public function testFakeKeyCommandsWithOneKey(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = ['1', '2'];
+
+        foreach ($this->getExpectedCommands('keys-fake') as $commandID) {
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
         }
     }
 
@@ -177,16 +165,16 @@ class RedisStrategyTest extends PredisTestCase
     public function testKeysForSortCommand(): void
     {
         $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = ['{key}:1', 'value1', '{key}:2', 'value2'];
 
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['{key}:1', 'value1', '{key}:2', 'value2']);
+        $commandID = 'SORT';
 
-        $this->mockCommand
-            ->method('getId')
-            ->willReturn('SORT');
+        $command = $commands->create($commandID, ['{key}:1']);
+        $this->assertNotNull($strategy->getSlot($command), $commandID);
 
-        $this->assertNotNull($strategy->getSlot($this->mockCommand));
+        $command = $commands->create($commandID, ['{key}:1', ['STORE' => '{key}:2']]);
+        $this->assertNotNull($strategy->getSlot($command), $commandID);
     }
 
     /**
@@ -195,17 +183,12 @@ class RedisStrategyTest extends PredisTestCase
     public function testKeysForBlockingListCommandsWithOneKey(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key:1', 10]);
+        $commands = $this->getCommandFactory();
+        $arguments = ['key:1', 10];
 
         foreach ($this->getExpectedCommands('keys-blockinglist') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
-
-            $this->assertNotNull($strategy->getSlot($this->mockCommand), $commandID);
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
         }
     }
 
@@ -215,18 +198,300 @@ class RedisStrategyTest extends PredisTestCase
     public function testKeysForBlockingListCommandsWithMoreKeys(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key:1', 'key:2', 10]);
+        $commands = $this->getCommandFactory();
+        $arguments = ['key:1', 'key:2', 10];
 
         foreach ($this->getExpectedCommands('keys-blockinglist') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
-
-            $this->assertNull($strategy->getSlot($this->mockCommand), $commandID);
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNull($strategy->getSlot($command), $commandID);
         }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForStreamCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        // These commands drop or reshape their arguments unless all of them are given.
+        $arguments = [
+            'XACKDEL' => ['key', 'group', 'KEEPREF', ['1-1']],
+            'XCLAIM' => ['key', 'group', 'consumer', 0, ['1-1']],
+            'XDELEX' => ['key', 'KEEPREF', ['1-1']],
+            'XNACK' => ['key', 'group', 'silent', ['1-1']],
+            'XPENDING' => ['key', 'group'],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-stream') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForStreamSubcommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        // The key of these commands follows the subcommand.
+        $arguments = [
+            'XGROUP' => ['CREATE', 'key', 'group', '$'],
+            'XINFO' => ['GROUPS', 'key'],
+            'BLESS' => ['GET', 'key'],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-stream-subcommand') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnStreamSubcommandsWithoutKey(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        foreach ($this->getExpectedCommands('keys-stream-subcommand') as $commandID) {
+            $command = $commands->create($commandID, ['HELP']);
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForStreamReadCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        // The keys follow the STREAMS token and are trailed by the same number of IDs.
+        $arguments = [
+            'XREAD' => [null, null, ['{key}:1', '{key}:2'], '0', '0'],
+            'XREADGROUP' => ['group', 'consumer', null, null, false, '{key}:1', '{key}:2', '0', '0'],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-stream-read') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    public function testKeysForFirstTwoKeysCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = ['{key}:source', '{key}:destination', 'LEFT', 'RIGHT'];
+
+        foreach ($this->getExpectedCommands('keys-first-two') as $commandID) {
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForStreamReadCommandsWithReservedNames(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        // A group or a consumer may be named after the token that separates the keys.
+        $command = $commands->create('XREADGROUP', ['streams', 'streams', null, null, false, 'key', '0']);
+        $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnStreamReadCommandsWithDifferentSlots(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $arguments = [
+            'XREAD' => [null, null, ['key:1', 'key:2'], '0', '0'],
+            'XREADGROUP' => ['group', 'consumer', null, null, false, 'key:1', 'key:2', '0', '0'],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-stream-read') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnFirstTwoKeysCommandsWithDifferentSlots(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = ['key:source', 'key:destination', 'LEFT', 'RIGHT'];
+
+        foreach ($this->getExpectedCommands('keys-first-two') as $commandID) {
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForVectorSetCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $arguments = [
+            'VADD' => ['key', [1.0, 2.0], 'element'],
+            'VSIM' => ['key', [1.0, 2.0]],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-vector') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForHimportCommand(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        // HIMPORT SET is routed by the hash slot of its key (at position 1).
+        $command = $commands->create('HIMPORT', ['SET', '{key}:1', 'fieldset', 'v1', 'v2']);
+        $this->assertNotNull($strategy->getSlot($command));
+
+        // PREPARE/DISCARD/DISCARDALL have no key and are not slot-routable.
+        $command = $commands->create('HIMPORT', ['PREPARE', 'fieldset', 'f1', 'f2']);
+        $this->assertNull($strategy->getSlot($command));
+
+        $command = $commands->create('HIMPORT', ['DISCARD', 'fieldset']);
+        $this->assertNull($strategy->getSlot($command));
+
+        $command = $commands->create('HIMPORT', ['DISCARDALL']);
+        $this->assertNull($strategy->getSlot($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForMultipleKeysCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = $this->getMultipleKeysArguments('{key}:1', '{key}:2');
+
+        foreach ($this->getExpectedCommands('keys-multiple') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertSame($strategy->getSlotByKey('{key}'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnMultipleKeysCommandsWithDifferentSlots(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = $this->getMultipleKeysArguments('key:1', 'key:2');
+
+        foreach ($this->getExpectedCommands('keys-multiple') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForHashFieldCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $arguments = [
+            'HEXPIRE' => ['key', 60, ['field']],
+            'HEXPIREAT' => ['key', 1893456000, ['field']],
+            'HPERSIST' => ['key', ['field']],
+            'HPEXPIRE' => ['key', 60000, ['field']],
+            'HPEXPIREAT' => ['key', 1893456000000, ['field']],
+            'HTTL' => ['key', ['field']],
+            'HPTTL' => ['key', ['field']],
+            'HEXPIRETIME' => ['key', ['field']],
+            'HPEXPIRETIME' => ['key', ['field']],
+            'HGETEX' => ['key', ['field']],
+            'HGETDEL' => ['key', ['field']],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-hash-field') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForSetMemberCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $arguments = [
+            'SADDEX' => ['key', ['member']],
+            'SEXPIRE' => ['key', 60, ['member']],
+            'SEXPIREAT' => ['key', 1893456000, ['member']],
+            'SPEXPIRE' => ['key', 60000, ['member']],
+            'SPEXPIREAT' => ['key', 1893456000000, ['member']],
+            'STTL' => ['key', ['member']],
+            'SPTTL' => ['key', ['member']],
+            'SEXPIRETIME' => ['key', ['member']],
+            'SPEXPIRETIME' => ['key', ['member']],
+            'SPERSIST' => ['key', ['member']],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-set-member') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForObjectSubcommand(): void
+    {
+        $strategy = $this->getClusterStrategy();
+
+        $command = $this->getCommandFactory()->create('OBJECT', ['ENCODING', 'key']);
+
+        $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnObjectSubcommandWithoutKey(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $command = $this->getCommandFactory()->create('OBJECT', ['HELP']);
+
+        $this->assertNull($strategy->getSlot($command));
     }
 
     /**
@@ -235,16 +500,15 @@ class RedisStrategyTest extends PredisTestCase
     public function testKeysForGeoradiusCommand(): void
     {
         $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
 
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key:1', 'key:2', 10]);
+        $commandID = 'GEORADIUS';
 
-        $this->mockCommand
-            ->method('getId')
-            ->willReturn('GEORADIUS');
+        $command = $commands->create($commandID, ['{key}:1', 10, 10, 1, 'km']);
+        $this->assertNotNull($strategy->getSlot($command), $commandID);
 
-        $this->assertNotNull($strategy->getSlot($this->mockCommand));
+        $command = $commands->create($commandID, ['{key}:1', 10, 10, 1, 'km', 'store', '{key}:2', 'storedist', '{key}:3']);
+        $this->assertNotNull($strategy->getSlot($command), $commandID);
     }
 
     /**
@@ -253,16 +517,35 @@ class RedisStrategyTest extends PredisTestCase
     public function testKeysForGeoradiusByMemberCommand(): void
     {
         $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
 
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['key:1', 'key:2', 10]);
+        $commandID = 'GEORADIUSBYMEMBER';
 
-        $this->mockCommand
-            ->method('getId')
-            ->willReturn('GEORADIUSBYMEMBER');
+        $command = $commands->create($commandID, ['{key}:1', 'member', 1, 'km']);
+        $this->assertNotNull($strategy->getSlot($command), $commandID);
 
-        $this->assertNotNull($strategy->getSlot($this->mockCommand));
+        $command = $commands->create($commandID, ['{key}:1', 'member', 1, 'km', 'store', '{key}:2', 'storedist', '{key}:3']);
+        $this->assertNotNull($strategy->getSlot($command), $commandID);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForFirstKeyCommandsWithArguments(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $arguments = [
+            'GETEX' => ['key', 'ex', 10],
+            'HSETEX' => ['key', ['field' => 'value']],
+            'GEOSEARCH' => ['key', new FromMember('member'), new ByRadius(10, 'km')],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-first-with-arguments') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command), $commandID);
+        }
     }
 
     /**
@@ -271,17 +554,42 @@ class RedisStrategyTest extends PredisTestCase
     public function testKeysForEvalCommand(): void
     {
         $strategy = $this->getClusterStrategy();
-
-        $this->mockCommand
-            ->method('getArguments')
-            ->willReturn(['%SCRIPT%', 1, 'key:1', 'value1']);
+        $commands = $this->getCommandFactory();
+        $arguments = ['%SCRIPT%', 1, 'key:1', 'value1'];
 
         foreach ($this->getExpectedCommands('keys-script') as $commandID) {
-            $this->mockCommand
-                ->method('getId')
-                ->willReturn($commandID);
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
+        }
+    }
 
-            $this->assertNotNull($strategy->getSlot($this->mockCommand), $commandID);
+    /**
+     * @group disconnected
+     */
+    public function testKeysForSUnsubscribeCommand(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = [];
+
+        foreach ($this->getExpectedCommands('keys-sunsubscribe') as $commandID) {
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForEvalReadOnlyCommand(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = ['%SCRIPT%', ['key:1'], 'value1'];
+
+        foreach ($this->getExpectedCommands('keys-script-ro') as $commandID) {
+            $command = $commands->create($commandID, $arguments);
+            $this->assertNotNull($strategy->getSlot($command), $commandID);
         }
     }
 
@@ -381,18 +689,49 @@ class RedisStrategyTest extends PredisTestCase
     }
 
     /**
+     * Returns arguments using both keys for each command of the "keys-multiple" type.
+     */
+    protected function getMultipleKeysArguments(string $key1, string $key2): array
+    {
+        return [
+            'COPY' => [$key1, $key2, -1, true],
+            'LCS' => [$key1, $key2, true],
+            'MSETEX' => [[$key1 => 'value1', $key2 => 'value2'], 'NX', 'EX', 10],
+            'LMPOP' => [[$key1, $key2], 'left', 2],
+            'BLMPOP' => [1, [$key1, $key2], 'left', 2],
+            'SDIFFCARD' => [[$key1, $key2], 1],
+            'SINTERCARD' => [[$key1, $key2], 1],
+            'SUNIONCARD' => [[$key1, $key2]],
+            'ZDIFF' => [[$key1, $key2], true],
+            'ZDIFFSTORE' => [$key1, [$key1, $key2]],
+            'ZINTER' => [[$key1, $key2], [1, 2], 'sum', true],
+            'ZINTERCARD' => [[$key1, $key2], 1],
+            'ZMPOP' => [[$key1, $key2], 'min', 2],
+            'BZMPOP' => [1, [$key1, $key2], 'min', 2],
+            'BZPOPMAX' => [[$key1, $key2], 1],
+            'BZPOPMIN' => [[$key1, $key2], 1],
+            'ZRANGESTORE' => [$key1, $key2, 0, -1],
+            'ZUNION' => [[$key1, $key2], [1, 2], 'sum', true],
+            'FCALL' => ['function', [$key1, $key2], 'argument'],
+            'FCALL_RO' => ['function', [$key1, $key2], 'argument'],
+            'GEOSEARCHSTORE' => [$key1, $key2, new FromMember('member'), new ByRadius(10, 'km')],
+        ];
+    }
+
+    /**
      * Returns the list of expected supported commands.
      *
      * @param ?string $type Optional type of command (based on its keys)
      *
      * @return array
      */
-    protected function getExpectedCommands(string $type = null): array
+    protected function getExpectedCommands(?string $type = null): array
     {
         $commands = [
             /* commands operating on the key space */
             'EXISTS' => 'keys-all',
             'DEL' => 'keys-all',
+            'UNLINK' => 'keys-all',
             'TYPE' => 'keys-first',
             'EXPIRE' => 'keys-first',
             'EXPIREAT' => 'keys-first',
@@ -401,15 +740,26 @@ class RedisStrategyTest extends PredisTestCase
             'PEXPIREAT' => 'keys-first',
             'TTL' => 'keys-first',
             'PTTL' => 'keys-first',
+            'EXPIRETIME' => 'keys-first',
+            'PEXPIRETIME' => 'keys-first',
+            'TOUCH' => 'keys-all',
+            'COPY' => 'keys-multiple',
+            'RENAME' => 'keys-first-two',
+            'RENAMENX' => 'keys-first-two',
             'SORT' => 'keys-first', // TODO
+            'SORT_RO' => 'keys-first',
             'DUMP' => 'keys-first',
             'RESTORE' => 'keys-first',
+            'OBJECT' => 'keys-object-subcommand',
+            'FLUSHDB' => 'keys-fake',
 
             /* commands operating on string values */
             'APPEND' => 'keys-first',
             'DECR' => 'keys-first',
             'DECRBY' => 'keys-first',
             'GET' => 'keys-first',
+            'GETDEL' => 'keys-first',
+            'GETEX' => 'keys-first-with-arguments',
             'GETBIT' => 'keys-first',
             'MGET' => 'keys-all',
             'SET' => 'keys-first',
@@ -418,25 +768,40 @@ class RedisStrategyTest extends PredisTestCase
             'INCR' => 'keys-first',
             'INCRBY' => 'keys-first',
             'INCRBYFLOAT' => 'keys-first',
+            'INCREX' => 'keys-first',
             'SETBIT' => 'keys-first',
             'SETEX' => 'keys-first',
+            'PSETEX' => 'keys-first',
             'MSET' => 'keys-interleaved',
             'MSETNX' => 'keys-interleaved',
+            'MSETEX' => 'keys-multiple',
             'SETNX' => 'keys-first',
             'SETRANGE' => 'keys-first',
             'STRLEN' => 'keys-first',
+            'LCS' => 'keys-multiple',
+            'DELEX' => 'keys-first',
+            'DIGEST' => 'keys-first',
             'SUBSTR' => 'keys-first',
             'BITOP' => 'keys-bitop',
             'BITCOUNT' => 'keys-first',
             'BITFIELD' => 'keys-first',
+            'BITFIELD_RO' => 'keys-first',
+            'BITPOS' => 'keys-first',
+            'BITRANGEINTARRAY' => 'keys-first',
 
             /* commands operating on lists */
             'LINSERT' => 'keys-first',
             'LINDEX' => 'keys-first',
             'LLEN' => 'keys-first',
+            'LMOVE' => 'keys-first-two',
+            'LMOVEM' => 'keys-first-two',
+            'LMPOP' => 'keys-multiple',
             'LPOP' => 'keys-first',
             'RPOP' => 'keys-first',
             'RPOPLPUSH' => 'keys-all',
+            'BLMOVE' => 'keys-first-two',
+            'BLMOVEM' => 'keys-first-two',
+            'BLMPOP' => 'keys-multiple',
             'BLPOP' => 'keys-blockinglist',
             'BRPOP' => 'keys-blockinglist',
             'BRPOPLPUSH' => 'keys-blockinglist',
@@ -449,29 +814,76 @@ class RedisStrategyTest extends PredisTestCase
             'LSET' => 'keys-first',
             'LTRIM' => 'keys-first',
 
+            /* commands operating on arrays */
+            'ARCOUNT' => 'keys-first',
+            'ARDEL' => 'keys-first',
+            'ARDELRANGE' => 'keys-first',
+            'ARGET' => 'keys-first',
+            'ARGETRANGE' => 'keys-first',
+            'ARGREP' => 'keys-first',
+            'ARINFO' => 'keys-first',
+            'ARINSERT' => 'keys-first',
+            'ARLASTITEMS' => 'keys-first',
+            'ARLEN' => 'keys-first',
+            'ARMGET' => 'keys-first',
+            'ARMSET' => 'keys-first',
+            'ARNEXT' => 'keys-first',
+            'AROP' => 'keys-first',
+            'ARRING' => 'keys-first',
+            'ARSCAN' => 'keys-first',
+            'ARSEEK' => 'keys-first',
+            'ARSET' => 'keys-first',
+
             /* commands operating on sets */
             'SADD' => 'keys-first',
             'SCARD' => 'keys-first',
             'SDIFF' => 'keys-all',
             'SDIFFSTORE' => 'keys-all',
+            'SDIFFCARD' => 'keys-multiple',
             'SINTER' => 'keys-all',
             'SINTERSTORE' => 'keys-all',
+            'SINTERCARD' => 'keys-multiple',
             'SUNION' => 'keys-all',
             'SUNIONSTORE' => 'keys-all',
+            'SUNIONCARD' => 'keys-multiple',
             'SISMEMBER' => 'keys-first',
+            'SMISMEMBER' => 'keys-first',
             'SMEMBERS' => 'keys-first',
+            'SMOVE' => 'keys-first-two',
             'SSCAN' => 'keys-first',
             'SPOP' => 'keys-first',
             'SRANDMEMBER' => 'keys-first',
             'SREM' => 'keys-first',
+            'SADDEX' => 'keys-set-member',
+            'SEXPIRE' => 'keys-set-member',
+            'SEXPIREAT' => 'keys-set-member',
+            'SPEXPIRE' => 'keys-set-member',
+            'SPEXPIREAT' => 'keys-set-member',
+            'STTL' => 'keys-set-member',
+            'SPTTL' => 'keys-set-member',
+            'SEXPIRETIME' => 'keys-set-member',
+            'SPEXPIRETIME' => 'keys-set-member',
+            'SPERSIST' => 'keys-set-member',
 
             /* commands operating on sorted sets */
             'ZADD' => 'keys-first',
             'ZCARD' => 'keys-first',
             'ZCOUNT' => 'keys-first',
+            'ZDIFF' => 'keys-multiple',
+            'ZDIFFSTORE' => 'keys-multiple',
             'ZINCRBY' => 'keys-first',
+            'ZINTER' => 'keys-multiple',
+            'ZINTERCARD' => 'keys-multiple',
             'ZINTERSTORE' => 'keys-zaggregated',
+            'ZMPOP' => 'keys-multiple',
+            'BZMPOP' => 'keys-multiple',
+            'ZPOPMAX' => 'keys-first',
+            'ZPOPMIN' => 'keys-first',
+            'BZPOPMAX' => 'keys-multiple',
+            'BZPOPMIN' => 'keys-multiple',
+            'ZRANDMEMBER' => 'keys-first',
             'ZRANGE' => 'keys-first',
+            'ZRANGESTORE' => 'keys-multiple',
             'ZRANGEBYSCORE' => 'keys-first',
             'ZRANK' => 'keys-first',
             'ZREM' => 'keys-first',
@@ -481,6 +893,11 @@ class RedisStrategyTest extends PredisTestCase
             'ZREVRANGEBYSCORE' => 'keys-first',
             'ZREVRANK' => 'keys-first',
             'ZSCORE' => 'keys-first',
+            'ZMSCORE' => 'keys-first',
+            'ZMOVE' => 'keys-first-two',
+            'BZMOVE' => 'keys-first-two',
+            'ZMOVEMEMBER' => 'keys-first-two',
+            'ZUNION' => 'keys-multiple',
             'ZUNIONSTORE' => 'keys-zaggregated',
             'ZSCAN' => 'keys-first',
             'ZLEXCOUNT' => 'keys-first',
@@ -495,15 +912,70 @@ class RedisStrategyTest extends PredisTestCase
             'HGETALL' => 'keys-first',
             'HMGET' => 'keys-first',
             'HMSET' => 'keys-first',
+            'HRANDFIELD' => 'keys-first',
             'HINCRBY' => 'keys-first',
             'HINCRBYFLOAT' => 'keys-first',
             'HKEYS' => 'keys-first',
             'HLEN' => 'keys-first',
             'HSET' => 'keys-first',
             'HSETNX' => 'keys-first',
+            'HSETEX' => 'keys-first-with-arguments',
             'HVALS' => 'keys-first',
             'HSCAN' => 'keys-first',
             'HSTRLEN' => 'keys-first',
+            'HIMPORT' => 'keys-himport',
+            'HEXPIRE' => 'keys-hash-field',
+            'HEXPIREAT' => 'keys-hash-field',
+            'HPERSIST' => 'keys-hash-field',
+            'HPEXPIRE' => 'keys-hash-field',
+            'HPEXPIREAT' => 'keys-hash-field',
+            'HTTL' => 'keys-hash-field',
+            'HPTTL' => 'keys-hash-field',
+            'HEXPIRETIME' => 'keys-hash-field',
+            'HPEXPIRETIME' => 'keys-hash-field',
+            'HGETEX' => 'keys-hash-field',
+            'HGETDEL' => 'keys-hash-field',
+
+            /* commands operating on streams */
+            'XACK' => 'keys-first',
+            'XACKDEL' => 'keys-stream',
+            'XADD' => 'keys-first',
+            'XAUTOCLAIM' => 'keys-first',
+            'XCFGSET' => 'keys-first',
+            'XCLAIM' => 'keys-stream',
+            'XDEL' => 'keys-first',
+            'XDELEX' => 'keys-stream',
+            'XGROUP' => 'keys-stream-subcommand',
+            'XINFO' => 'keys-stream-subcommand',
+            'XLEN' => 'keys-first',
+            'XNACK' => 'keys-stream',
+            'XPENDING' => 'keys-stream',
+            'XRANGE' => 'keys-first',
+            'XREAD' => 'keys-stream-read',
+            'XREADGROUP' => 'keys-stream-read',
+            'XREVRANGE' => 'keys-first',
+            'XSETID' => 'keys-first',
+            'XTRIM' => 'keys-first',
+
+            /* commands operating on blessings */
+            'BLESS' => 'keys-stream-subcommand',
+
+            /* commands operating on vector sets */
+            'VADD' => 'keys-vector',
+            'VCARD' => 'keys-first',
+            'VDIM' => 'keys-first',
+            'VEMB' => 'keys-first',
+            'VGETATTR' => 'keys-first',
+            'VINFO' => 'keys-first',
+            'VLINKS' => 'keys-first',
+            'VRANDMEMBER' => 'keys-first',
+            'VRANGE' => 'keys-first',
+            'VREM' => 'keys-first',
+            'VSETATTR' => 'keys-first',
+            'VSIM' => 'keys-vector',
+
+            /* commands operating on time series */
+            'TS.READ' => 'keys-first',
 
             /* commands operating on HyperLogLog */
             'PFADD' => 'keys-first',
@@ -513,124 +985,38 @@ class RedisStrategyTest extends PredisTestCase
             /* scripting */
             'EVAL' => 'keys-script',
             'EVALSHA' => 'keys-script',
+            'EVAL_RO' => 'keys-script-ro',
+            'EVALSHA_RO' => 'keys-script-ro',
+            'FCALL' => 'keys-multiple',
+            'FCALL_RO' => 'keys-multiple',
+
+            /* server */
+            'INFO' => 'keys-fake',
 
             /* commands performing geospatial operations */
             'GEOADD' => 'keys-first',
             'GEOHASH' => 'keys-first',
             'GEOPOS' => 'keys-first',
             'GEODIST' => 'keys-first',
+            'GEOSEARCH' => 'keys-first-with-arguments',
+            'GEOSEARCHSTORE' => 'keys-multiple',
             'GEORADIUS' => 'keys-georadius',
             'GEORADIUSBYMEMBER' => 'keys-georadius',
 
-            /* commands operating on streams */
-            'XREVRANGE' => 'keys-first',
-            'XTRIM' => 'keys-first',
+            /* sharded pubsub */
+            'SSUBSCRIBE' => 'keys-all',
+            'SUNSUBSCRIBE' => 'keys-sunsubscribe',
+            'SPUBLISH' => 'keys-first',
 
-            /* RedisJSON */
-            'JSON.ARRAPPEND' => 'keys-first',
-            'JSON.ARRINDEX' => 'keys-first',
-            'JSON.ARRINSERT' => 'keys-first',
-            'JSON.ARRLEN' => 'keys-first',
-            'JSON.ARRPOP' => 'keys-first',
-            'JSON.ARRTRIM' => 'keys-first',
-            'JSON.CLEAR' => 'keys-first',
-            'JSON.DEBUG' => 'keys-first',
-            'JSON.DEL' => 'keys-first',
-            'JSON.FORGET' => 'keys-first',
-            'JSON.GET' => 'keys-first',
-            'JSON.MGET' => 'keys-all',
-            'JSON.NUMINCRBY' => 'keys-first',
-            'JSON.OBJKEYS' => 'keys-first',
-            'JSON.OBJLEN' => 'keys-first',
-            'JSON.RESP' => 'keys-first',
-            'JSON.SET' => 'keys-first',
-            'JSON.STRAPPEND' => 'keys-first',
-            'JSON.STRLEN' => 'keys-first',
-            'JSON.TOGGLE' => 'keys-first',
-            'JSON.TYPE' => 'keys-first',
+            /* cluster */
+            'CLUSTER' => 'keys-fake',
 
-            /* RedisBloom */
-            'BF.ADD' => 'keys-first',
-            'BF.EXISTS' => 'keys-first',
-            'BF.INFO' => 'keys-first',
-            'BF.INSERT' => 'keys-first',
-            'BF.LOADCHUNK' => 'keys-first',
-            'BF.MADD' => 'keys-first',
-            'BF.MEXISTS' => 'keys-first',
-            'BF.RESERVE' => 'keys-first',
-            'BF.SCANDUMP' => 'keys-first',
-            'CF.ADD' => 'keys-first',
-            'CF.ADDNX' => 'keys-first',
-            'CF.COUNT' => 'keys-first',
-            'CF.DEL' => 'keys-first',
-            'CF.EXISTS' => 'keys-first',
-            'CF.INFO' => 'keys-first',
-            'CF.INSERT' => 'keys-first',
-            'CF.INSERTNX' => 'keys-first',
-            'CF.LOADCHUNK' => 'keys-first',
-            'CF.MEXISTS' => 'keys-first',
-            'CF.RESERVE' => 'keys-first',
-            'CF.SCANDUMP' => 'keys-first',
-            'CMS.INCRBY' => 'keys-first',
-            'CMS.INFO' => 'keys-first',
-            'CMS.INITBYDIM' => 'keys-first',
-            'CMS.INITBYPROB' => 'keys-first',
-            'CMS.QUERY' => 'keys-first',
-            'TDIGEST.ADD' => 'keys-first',
-            'TDIGEST.BYRANK' => 'keys-first',
-            'TDIGEST.BYREVRANK' => 'keys-first',
-            'TDIGEST.CDF' => 'keys-first',
-            'TDIGEST.CREATE' => 'keys-first',
-            'TDIGEST.INFO' => 'keys-first',
-            'TDIGEST.MAX' => 'keys-first',
-            'TDIGEST.MIN' => 'keys-first',
-            'TDIGEST.QUANTILE' => 'keys-first',
-            'TDIGEST.RANK' => 'keys-first',
-            'TDIGEST.RESET' => 'keys-first',
-            'TDIGEST.REVRANK' => 'keys-first',
-            'TDIGEST.TRIMMED_MEAN' => 'keys-first',
-            'TOPK.ADD' => 'keys-first',
-            'TOPK.INCRBY' => 'keys-first',
-            'TOPK.INFO' => 'keys-first',
-            'TOPK.LIST' => 'keys-first',
-            'TOPK.QUERY' => 'keys-first',
-            'TOPK.RESERVE' => 'keys-first',
-
-            /* RediSearch */
-            'FT.AGGREGATE' => 'keys-first',
-            'FT.ALTER' => 'keys-first',
-            'FT.CREATE' => 'keys-first',
-            'FT.CURSOR DEL' => 'keys-first',
-            'FT.CURSOR READ' => 'keys-first',
-            'FT.DROPINDEX' => 'keys-first',
-            'FT.EXPLAIN' => 'keys-first',
-            'FT.INFO' => 'keys-first',
-            'FT.PROFILE' => 'keys-first',
-            'FT.SEARCH' => 'keys-first',
-            'FT.SPELLCHECK' => 'keys-first',
-            'FT.SYNDUMP' => 'keys-first',
-            'FT.SYNUPDATE' => 'keys-first',
-            'FT.TAGVALS' => 'keys-first',
-
-            /* Redis TimeSeries */
-            'TS.ADD' => 'keys-first',
-            'TS.ALTER' => 'keys-first',
-            'TS.CREATE' => 'keys-first',
-            'TS.DECRBY' => 'keys-first',
-            'TS.DEL' => 'keys-first',
-            'TS.GET' => 'keys-first',
-            'TS.INCRBY' => 'keys-first',
-            'TS.INFO' => 'keys-first',
-            'TS.MGET' => 'keys-first',
-            'TS.MRANGE' => 'keys-first',
-            'TS.MREVRANGE' => 'keys-first',
-            'TS.QUERYINDEX' => 'keys-first',
-            'TS.RANGE' => 'keys-first',
-            'TS.REVRANGE' => 'keys-first',
+            /* control */
+            'ACL' => 'keys-fake',
         ];
 
         if (isset($type)) {
-            $commands = array_filter($commands, function (string $expectedType) use ($type) {
+            $commands = array_filter($commands, static function (string $expectedType) use ($type) {
                 return $expectedType === $type;
             });
         }

@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -82,6 +82,22 @@ class ZREMRANGEBYRANK_Test extends PredisCommandTestCase
     public function testRemovesRangeByRank(): void
     {
         $redis = $this->getClient();
+
+        $redis->zadd('letters', -10, 'a', 0, 'b', 10, 'c', 20, 'd', 20, 'e', 30, 'f');
+
+        $this->assertSame(3, $redis->zremrangebyrank('letters', 2, 4));
+        $this->assertSame(['a', 'b', 'f'], $redis->zrange('letters', 0, -1));
+
+        $this->assertSame(0, $redis->zremrangebyrank('unknown', 0, 30));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testRemovesRangeByRankResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->zadd('letters', -10, 'a', 0, 'b', 10, 'c', 20, 'd', 20, 'e', 30, 'f');
 

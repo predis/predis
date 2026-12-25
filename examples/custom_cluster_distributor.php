@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -40,7 +40,7 @@ class NaiveDistributor implements DistributorInterface, HashGeneratorInterface
 
     public function remove($node)
     {
-        $this->nodes = array_filter($this->nodes, function ($n) use ($node) {
+        $this->nodes = array_filter($this->nodes, static function ($n) use ($node) {
             return $n !== $node;
         });
 
@@ -89,7 +89,7 @@ class NaiveDistributor implements DistributorInterface, HashGeneratorInterface
 }
 
 $options = [
-    'cluster' => function () {
+    'cluster' => static function () {
         $distributor = new NaiveDistributor();
         $strategy = new PredisStrategy($distributor);
         $cluster = new PredisCluster($strategy);

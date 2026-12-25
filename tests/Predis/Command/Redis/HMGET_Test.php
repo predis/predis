@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -130,6 +130,22 @@ class HMGET_Test extends PredisCommandTestCase
 
         $redis->hmset('metavars', 'foo', 'bar', 'hoge', 'piyo', 'lol', 'wut');
 
+        $this->assertSame([null, null], $redis->hmget('metavars', 'unknown', 'unknown'));
+        $this->assertSame([null, null], $redis->hmget('unknown', 'foo', 'hoge'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsValuesOfSpecifiedFieldsResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $redis->hmset('metavars', 'foo', 'bar', 'hoge', 'piyo', 'lol', 'wut');
+
+        $this->assertSame(['bar', 'piyo', null], $redis->hmget('metavars', 'foo', 'hoge', 'unknown'));
+        $this->assertSame(['bar', 'bar'], $redis->hmget('metavars', 'foo', 'foo'));
         $this->assertSame([null, null], $redis->hmget('metavars', 'unknown', 'unknown'));
         $this->assertSame([null, null], $redis->hmget('unknown', 'foo', 'hoge'));
     }

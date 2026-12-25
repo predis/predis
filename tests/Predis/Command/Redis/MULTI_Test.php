@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -68,6 +68,20 @@ class MULTI_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testInitializesNewTransactionResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $this->assertEquals('OK', $redis->multi());
+        $this->assertEquals('QUEUED', $redis->echo('tx1'));
+        $this->assertEquals('QUEUED', $redis->echo('tx2'));
+    }
+
+    /**
+     * @group connected
      * @group ext-relay
      */
     public function testInitializesNewTransactionUsingRelay(): void
@@ -85,7 +99,6 @@ class MULTI_Test extends PredisCommandTestCase
     /**
      * @group connected
      * @group relay-incompatible
-     * @group relay-fixme
      */
     public function testActuallyReturnsResponseObjectAbstraction(): void
     {
@@ -99,7 +112,6 @@ class MULTI_Test extends PredisCommandTestCase
     /**
      * @group connected
      * @group relay-incompatible
-     * @group relay-fixme
      */
     public function testThrowsExceptionWhenCallingMultiInsideTransaction(): void
     {

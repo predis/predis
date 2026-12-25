@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -13,11 +13,11 @@
 namespace Predis\Command\Redis;
 
 use Predis\Command\PrefixableCommand;
+use Predis\Consumer\Push\PushResponse;
 
 /**
  * @group commands
  * @group realm-pubsub
- * @group relay-incompatible
  */
 class PSUBSCRIBE_Test extends PredisCommandTestCase
 {
@@ -97,6 +97,7 @@ class PSUBSCRIBE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 2.0.0
      */
     public function testReturnsTheFirstPsubscribedChannelDetails(): void
@@ -108,6 +109,20 @@ class PSUBSCRIBE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsTheFirstPsubscribedChannelDetailsResp3(): void
+    {
+        $redis = $this->getResp3Client();
+        $expectedResponse = new PushResponse(['psubscribe', 'channel:*', 1]);
+
+        $this->assertEquals($expectedResponse, $redis->psubscribe('channel:*'));
+    }
+
+    /**
+     * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 2.0.0
      */
     public function testCanSendPsubscribeAfterPsubscribe(): void
@@ -120,6 +135,7 @@ class PSUBSCRIBE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 2.0.0
      */
     public function testCanSendSubscribeAfterPsubscribe(): void
@@ -132,6 +148,7 @@ class PSUBSCRIBE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 2.0.0
      */
     public function testCanSendUnsubscribeAfterPsubscribe(): void
@@ -145,6 +162,7 @@ class PSUBSCRIBE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 2.0.0
      */
     public function testCanSendPunsubscribeAfterPsubscribe(): void
@@ -158,6 +176,7 @@ class PSUBSCRIBE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 2.0.0
      */
     public function testCanSendQuitAfterPsubscribe(): void
@@ -171,6 +190,7 @@ class PSUBSCRIBE_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @requiresRedisVersion >= 2.0.0
      */
     public function testCannotSendOtherCommandsAfterPsubscribe(): void

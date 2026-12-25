@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -88,6 +88,28 @@ class GET_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsStringValueResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $this->assertEquals('OK', $redis->set('foo', 'bar'));
+        $this->assertEquals('bar', $redis->get('foo'));
+    }
+
+    /**
+     * @group connected
+     * @group cluster
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsStringValueUsingCluster(): void
+    {
+        $this->testReturnsStringValue();
+    }
+
+    /**
+     * @group connected
      */
     public function testReturnsEmptyStringOnEmptyStrings(): void
     {
@@ -97,6 +119,16 @@ class GET_Test extends PredisCommandTestCase
 
         $this->assertSame(1, $redis->exists('foo'));
         $this->assertSame('', $redis->get('foo'));
+    }
+
+    /**
+     * @group connected
+     * @group cluster
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsEmptyStringOnEmptyStringsUsingCluster(): void
+    {
+        $this->testReturnsEmptyStringOnEmptyStrings();
     }
 
     /**
@@ -112,6 +144,16 @@ class GET_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group cluster
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsNullOnNonExistingKeysUsingCluster(): void
+    {
+        $this->testReturnsNullOnNonExistingKeys();
+    }
+
+    /**
+     * @group connected
      */
     public function testThrowsExceptionOnWrongType(): void
     {
@@ -122,5 +164,15 @@ class GET_Test extends PredisCommandTestCase
 
         $redis->rpush('metavars', 'foo');
         $redis->get('metavars');
+    }
+
+    /**
+     * @group connected
+     * @group cluster
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testThrowsExceptionOnWrongTypeUsingCluster(): void
+    {
+        $this->testThrowsExceptionOnWrongType();
     }
 }

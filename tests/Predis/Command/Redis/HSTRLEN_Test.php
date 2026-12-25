@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -86,6 +86,27 @@ class HSTRLEN_Test extends PredisCommandTestCase
     public function testReturnsStringLengthOfSpecifiedField(): void
     {
         $redis = $this->getClient();
+
+        $redis->hmset('metavars', 'foo', 'bar', 'hoge', 'piyo');
+
+        // Existing key and field
+        $this->assertSame(3, $redis->hstrlen('metavars', 'foo'));
+        $this->assertSame(4, $redis->hstrlen('metavars', 'hoge'));
+
+        // Existing key but non existing field
+        $this->assertSame(0, $redis->hstrlen('metavars', 'foofoo'));
+
+        // Non existing key
+        $this->assertSame(0, $redis->hstrlen('unknown', 'foo'));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsStringLengthOfSpecifiedFieldResp3(): void
+    {
+        $redis = $this->getResp3Client();
 
         $redis->hmset('metavars', 'foo', 'bar', 'hoge', 'piyo');
 

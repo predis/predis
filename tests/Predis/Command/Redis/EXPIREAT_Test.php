@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -89,6 +89,17 @@ class EXPIREAT_Test extends PredisCommandTestCase
     }
 
     /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testReturnsZeroOnNonExistingKeysResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $this->assertSame(0, $redis->expireat('foo', 2));
+    }
+
+    /**
      * @medium
      * @group connected
      * @group slow
@@ -168,14 +179,14 @@ class EXPIREAT_Test extends PredisCommandTestCase
             'only if new expiry is greater then current one' => [
                 ['newExpiryLower', 'value', 'EX', 1000],
                 ['newExpiryGreater', 'value', 'EX', 10],
-                ['newExpiryGreater', time() + 20, 'GT'],
-                ['newExpiryLower', time() + 20, 'GT'],
+                ['newExpiryGreater', time() + 100, 'GT'],
+                ['newExpiryLower', time() + 10, 'GT'],
             ],
             'only if new expiry is lower then current one' => [
                 ['newExpiryLower', 'value', 'EX', 1000],
                 ['newExpiryGreater', 'value', 'EX', 10],
-                ['newExpiryLower', time() + 20, 'LT'],
-                ['newExpiryGreater', time() + 20, 'LT'],
+                ['newExpiryLower', time() + 10, 'LT'],
+                ['newExpiryGreater', time() + 100, 'LT'],
             ],
         ];
     }

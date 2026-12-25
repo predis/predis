@@ -4,7 +4,7 @@
  * This file is part of the Predis package.
  *
  * (c) 2009-2020 Daniele Alessandri
- * (c) 2021-2023 Till Krüss
+ * (c) 2021-2026 Till Krüss
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
@@ -401,6 +401,25 @@ class SlotMapTest extends PredisTestCase
         $this->assertFalse(isset($slotmap[5461]));
         unset($slotmap[5461]);
         $this->assertFalse(isset($slotmap[5461]));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testOffsetUnsetDoesNotPolluteSlotMapOnGapSlot(): void
+    {
+        $slotmap = new SlotMap();
+
+        $slotmap->setSlots(0, 100, '127.0.0.1:6379');
+        $slotmap->setSlots(200, 300, '127.0.0.1:6380');
+
+        $this->assertFalse(isset($slotmap[150]));
+        $this->assertNull($slotmap[150]);
+
+        unset($slotmap[150]);
+
+        $this->assertFalse(isset($slotmap[150]));
+        $this->assertNull($slotmap[150]);
     }
 
     /**
