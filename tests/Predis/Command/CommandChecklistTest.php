@@ -281,11 +281,15 @@ class CommandChecklistTest extends PredisTestCase
     {
         $noTests = $noConnected = $noResp3 = [];
 
+        // PHPUnit only runs files ending in "Test.php", case-sensitively, and
+        // glob() matches the case even on case-insensitive filesystems.
+        $files = array_flip(array_merge(glob(__DIR__ . '/Redis/*_Test.php'), glob(__DIR__ . '/Redis/*/*_Test.php')));
+
         foreach ($this->getCommandClasses() as $path => $class) {
             $file = __DIR__ . '/Redis/' . rtrim($path, '_') . '_Test.php';
             $id = $this->getCommandId($class);
 
-            if (!file_exists($file)) {
+            if (!isset($files[$file])) {
                 $noTests[] = $class->getShortName();
                 continue;
             }
