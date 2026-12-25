@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 /**
  * @deprecated Public API will be changed in the next major version.
@@ -65,5 +65,28 @@ class XREAD extends RedisCommand
         }
 
         return $processedData;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $arguments = $this->getArguments();
+        $streamsIndex = array_search('STREAMS', $arguments, true);
+
+        // Layout: [COUNT n] [BLOCK ms] STREAMS key [key ...] id [id ...]
+        if (false === $streamsIndex) {
+            return;
+        }
+
+        $keysStartingIndex = $streamsIndex + 1;
+        $keysCount = intdiv(count($arguments) - $keysStartingIndex, 2);
+
+        for ($i = $keysStartingIndex; $i < $keysStartingIndex + $keysCount; $i++) {
+            $arguments[$i] = $prefix . $arguments[$i];
+        }
+
+        $this->setRawArguments($arguments);
     }
 }

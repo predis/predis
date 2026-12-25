@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 
 class VEMB_Test extends PredisCommandTestCase
@@ -61,6 +62,20 @@ class VEMB_Test extends PredisCommandTestCase
 
         // With RAW argument
         $this->assertSame(['0.111'], $command->parseResponse(['0.111']));
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -144,5 +159,19 @@ class VEMB_Test extends PredisCommandTestCase
     public function quantisationProvider(): array
     {
         return [[VADD::QUANT_DEFAULT], [VADD::QUANT_Q8], [VADD::QUANT_BIN], [VADD::QUANT_NOQUANT]];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'without RAW' => [
+                ['key', 'elem'],
+                ['prefix:key', 'elem'],
+            ],
+            'with RAW' => [
+                ['key', 'elem', true],
+                ['prefix:key', 'elem', 'RAW'],
+            ],
+        ];
     }
 }

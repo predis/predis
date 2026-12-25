@@ -23,6 +23,7 @@ use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Observability\ObservabilityInstance;
 use Predis\Response\Error;
 use Predis\Response\ErrorInterface;
 use Predis\Response\ServerException;
@@ -306,6 +307,7 @@ class ClusterConnectionStrategy implements StrategyInterface
     private function abortTransaction(CommandInterface $cleanup, $response): bool
     {
         $slot = $this->slot;
+        $node = $this->nodeConnection;
         $this->abort($cleanup, $response);
 
         if (!$response instanceof ErrorInterface) {
@@ -315,17 +317,25 @@ class ClusterConnectionStrategy implements StrategyInterface
         switch ($response->getErrorType()) {
             case 'MOVED':
                 $details = explode(' ', $response->getMessage(), 3);
-
-                return null !== $slot && isset($details[1]) && (string) $slot === $details[1];
+                $retryable = null !== $slot && isset($details[1]) && (string) $slot === $details[1];
+                break;
 
             case 'TRYAGAIN':
             case 'CLUSTERDOWN':
             case 'READONLY':
-                return true;
+                $retryable = true;
+                break;
 
             default:
-                return false;
+                $retryable = false;
         }
+
+        // The retry is recorded by the transaction, which only sees that the attempt was aborted.
+        if ($retryable && $collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->setRetryCause($response, $node);
+        }
+
+        return $retryable;
     }
 
     /**
@@ -400,6 +410,22 @@ class ClusterConnectionStrategy implements StrategyInterface
     {
         $this->assertConnectionNotLost();
 
+        try {
+            return $this->executeOnNode($command);
+        } finally {
+            // Every command of the transaction runs on this node, the cluster connection cannot tell which.
+            if ($this->nodeConnection && $collector = ObservabilityInstance::getInstance()->getCollector()) {
+                $collector->setServingNode($this->nodeConnection);
+            }
+        }
+    }
+
+    /**
+     * @param  CommandInterface $command
+     * @return mixed
+     */
+    private function executeOnNode(CommandInterface $command)
+    {
         try {
             if (null !== $this->slot) {
                 $command->setSlot($this->slot);

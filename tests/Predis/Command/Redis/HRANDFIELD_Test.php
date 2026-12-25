@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 
 class HRANDFIELD_Test extends PredisCommandTestCase
@@ -53,6 +54,22 @@ class HRANDFIELD_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -166,6 +183,24 @@ class HRANDFIELD_Test extends PredisCommandTestCase
                 -2,
                 false,
                 ['key1', 'key2', 'key3'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with key only' => [
+                ['key'],
+                ['prefix:key'],
+            ],
+            'with count' => [
+                ['key', 2],
+                ['prefix:key', 2],
+            ],
+            'with count and WITHVALUES' => [
+                ['key', 2, true],
+                ['prefix:key', 2, 'WITHVALUES'],
             ],
         ];
     }

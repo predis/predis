@@ -12,6 +12,8 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
+
 class COPY_Test extends PredisCommandTestCase
 {
     /**
@@ -48,6 +50,22 @@ class COPY_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertSame(1, $this->getCommand()->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -155,6 +173,28 @@ class COPY_Test extends PredisCommandTestCase
             'with all arguments' => [
                 ['source', 'destination', 1, true],
                 ['source', 'destination', 'DB', 1, 'REPLACE'],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with source and destination' => [
+                ['source', 'destination'],
+                ['prefix:source', 'prefix:destination'],
+            ],
+            'with DB' => [
+                ['source', 'destination', 3],
+                ['prefix:source', 'prefix:destination', 'DB', 3],
+            ],
+            'with REPLACE' => [
+                ['source', 'destination', -1, true],
+                ['prefix:source', 'prefix:destination', 'REPLACE'],
+            ],
+            'with DB and REPLACE' => [
+                ['source', 'destination', 3, true],
+                ['prefix:source', 'prefix:destination', 'DB', 3, 'REPLACE'],
             ],
         ];
     }

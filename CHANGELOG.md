@@ -1,7 +1,51 @@
-## Changelog
+# Changelog
 
 ## Unreleased
 ### Added
+- Added support for OpenTelemetry metrics export (#1785)
+- Added 44 commands to `ClusterStrategy` that could not be used with clusters, including `GETDEL`, `GETEX`, `LMOVE`, `RENAME`, `SMISMEMBER`, `ZPOPMIN`, `GEOSEARCH` and `FCALL` (#1822)
+
+### Fixed
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` responses without a limit or backoff, and retrying `-READONLY` on the node that sent it (#1810)
+- Fixed `user` and `pass` query parameters of `redis://` and `rediss://` URIs overriding the credentials in the URI, being decoded twice and failing on array values (#1817)
+- Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
+- Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
+- Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
+
+## v3.8.2 (2026-12-18)
+### Changed
+- Added native types to private methods in the connection and cluster layer (#1794)
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
+
+### Fixed
+- Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
+- Respect `prefix` for 49 commands that ignored it, including `COPY`, `GETEX`, `LCS`, `SORT_RO`, `XREAD`, `ZRANGESTORE` and the vector set commands (#1802)
+- Fixed `ZUNION` and `ZINTER` prefixing the `numkeys` argument instead of the keys (#1806)
+- Fixed `MIGRATE` with the `KEYS` option prefixing the empty key argument instead of the keys (#1801)
+- Fixed keys watched with `MultiExec::watch()` or the `watch` transaction option not being prefixed (#1806)
+- Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
+
+### Security
+- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
+- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809)
+
+## v3.8.1 (2026-12-13)
+### Added
+- Added `touch`, `zpopmin` and `zpopmax` annotations to `ClientContextInterface` (#1789)
+
+### Changed
+- Require `psr/http-message` 1.1 or later (#1795)
+- Don't require `bcmath` extension for RESP3 big number replies (#1790)
+
+### Fixed
+- Fixed RESP3 big number replies below `PHP_INT_MIN` (#1790)
+
+### Security
+- Fixed quadratic-time parsing of RESP3 sets (GHSA-wv76-v8xg-gx83)
+
+## v3.8.0 (2026-11-23)
+### Added
+- Added PHP 8.6 to the test matrix and updated session handling for PHP 8.6 (#1771)
 - Added support for Set Expiration commands (#1749)
 - Added support for `BITRANGEINTARRAY` command (#1754)
 - Added support for `ZMOVE`, `BZMOVE`, `ZMOVEMEMBER` commands (#1762)

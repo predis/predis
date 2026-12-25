@@ -13,6 +13,7 @@
 namespace Predis\Consumer\PubSub;
 
 use Predis\Client;
+use Predis\Connection\Cluster\RedisCluster;
 use PredisTestCase;
 
 /**
@@ -20,6 +21,28 @@ use PredisTestCase;
  */
 class DispatcherLoopTest extends PredisTestCase
 {
+    /**
+     * @group disconnected
+     */
+    public function testDispatchesShardedMessageToChannelCallback(): void
+    {
+        $connection = $this->createMock(RedisCluster::class);
+        $connection->expects($this->exactly(3))->method('read')->willReturnOnConsecutiveCalls(
+            ['ssubscribe', 'channel:foo', 1],
+            ['smessage', 'channel:foo', 'hello'],
+            ['sunsubscribe', 'channel:foo', 0]
+        );
+
+        $dispatcher = new DispatcherLoop(new Consumer(new Client($connection)));
+        $messages = [];
+        $dispatcher->attachCallback('channel:foo', static function ($payload) use (&$messages) {
+            $messages[] = $payload;
+        });
+        $dispatcher->run();
+
+        $this->assertSame(['hello'], $messages);
+    }
+
     // ******************************************************************** //
     // ---- INTEGRATION TESTS --------------------------------------------- //
     // ******************************************************************** //

@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use UnexpectedValueException;
 
 class HGETEX_Test extends PredisCommandTestCase
@@ -52,6 +53,22 @@ class HGETEX_Test extends PredisCommandTestCase
         $command = $this->getCommand();
 
         $this->assertSame(1, $command->parseResponse(1));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -187,6 +204,24 @@ class HGETEX_Test extends PredisCommandTestCase
             'with wrong type value' => [
                 ['key', ['field1', 'field2'], 'ex', true],
                 'Modifier value is missing or incorrect type',
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with fields only' => [
+                ['key', ['field1', 'field2']],
+                ['prefix:key', 'FIELDS', 2, 'field1', 'field2'],
+            ],
+            'with EX modifier' => [
+                ['key', ['field1', 'field2'], 'ex', 10],
+                ['prefix:key', 'EX', 10, 'FIELDS', 2, 'field1', 'field2'],
+            ],
+            'with PERSIST modifier' => [
+                ['key', ['field1'], 'persist'],
+                ['prefix:key', 'PERSIST', 'FIELDS', 1, 'field1'],
             ],
         ];
     }

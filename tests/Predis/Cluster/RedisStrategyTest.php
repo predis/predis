@@ -13,6 +13,8 @@
 namespace Predis\Cluster;
 
 use PHPUnit\Framework\MockObject\MockObject;
+use Predis\Command\Argument\Geospatial\ByRadius;
+use Predis\Command\Argument\Geospatial\FromMember;
 use PredisTestCase;
 
 class RedisStrategyTest extends PredisTestCase
@@ -387,6 +389,36 @@ class RedisStrategyTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testKeysForMultipleKeysCommands(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = $this->getMultipleKeysArguments('{key}:1', '{key}:2');
+
+        foreach ($this->getExpectedCommands('keys-multiple') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertSame($strategy->getSlotByKey('{key}'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testReturnsNullOnMultipleKeysCommandsWithDifferentSlots(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+        $arguments = $this->getMultipleKeysArguments('key:1', 'key:2');
+
+        foreach ($this->getExpectedCommands('keys-multiple') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertNull($strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testKeysForHashFieldCommands(): void
     {
         $strategy = $this->getClusterStrategy();
@@ -494,6 +526,26 @@ class RedisStrategyTest extends PredisTestCase
 
         $command = $commands->create($commandID, ['{key}:1', 'member', 1, 'km', 'store', '{key}:2', 'storedist', '{key}:3']);
         $this->assertNotNull($strategy->getSlot($command), $commandID);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeysForFirstKeyCommandsWithArguments(): void
+    {
+        $strategy = $this->getClusterStrategy();
+        $commands = $this->getCommandFactory();
+
+        $arguments = [
+            'GETEX' => ['key', 'ex', 10],
+            'HSETEX' => ['key', ['field' => 'value']],
+            'GEOSEARCH' => ['key', new FromMember('member'), new ByRadius(10, 'km')],
+        ];
+
+        foreach ($this->getExpectedCommands('keys-first-with-arguments') as $commandID) {
+            $command = $commands->create($commandID, $arguments[$commandID]);
+            $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command), $commandID);
+        }
     }
 
     /**
@@ -637,6 +689,36 @@ class RedisStrategyTest extends PredisTestCase
     }
 
     /**
+     * Returns arguments using both keys for each command of the "keys-multiple" type.
+     */
+    protected function getMultipleKeysArguments(string $key1, string $key2): array
+    {
+        return [
+            'COPY' => [$key1, $key2, -1, true],
+            'LCS' => [$key1, $key2, true],
+            'MSETEX' => [[$key1 => 'value1', $key2 => 'value2'], 'NX', 'EX', 10],
+            'LMPOP' => [[$key1, $key2], 'left', 2],
+            'BLMPOP' => [1, [$key1, $key2], 'left', 2],
+            'SDIFFCARD' => [[$key1, $key2], 1],
+            'SINTERCARD' => [[$key1, $key2], 1],
+            'SUNIONCARD' => [[$key1, $key2]],
+            'ZDIFF' => [[$key1, $key2], true],
+            'ZDIFFSTORE' => [$key1, [$key1, $key2]],
+            'ZINTER' => [[$key1, $key2], [1, 2], 'sum', true],
+            'ZINTERCARD' => [[$key1, $key2], 1],
+            'ZMPOP' => [[$key1, $key2], 'min', 2],
+            'BZMPOP' => [1, [$key1, $key2], 'min', 2],
+            'BZPOPMAX' => [[$key1, $key2], 1],
+            'BZPOPMIN' => [[$key1, $key2], 1],
+            'ZRANGESTORE' => [$key1, $key2, 0, -1],
+            'ZUNION' => [[$key1, $key2], [1, 2], 'sum', true],
+            'FCALL' => ['function', [$key1, $key2], 'argument'],
+            'FCALL_RO' => ['function', [$key1, $key2], 'argument'],
+            'GEOSEARCHSTORE' => [$key1, $key2, new FromMember('member'), new ByRadius(10, 'km')],
+        ];
+    }
+
+    /**
      * Returns the list of expected supported commands.
      *
      * @param ?string $type Optional type of command (based on its keys)
@@ -658,7 +740,14 @@ class RedisStrategyTest extends PredisTestCase
             'PEXPIREAT' => 'keys-first',
             'TTL' => 'keys-first',
             'PTTL' => 'keys-first',
+            'EXPIRETIME' => 'keys-first',
+            'PEXPIRETIME' => 'keys-first',
+            'TOUCH' => 'keys-all',
+            'COPY' => 'keys-multiple',
+            'RENAME' => 'keys-first-two',
+            'RENAMENX' => 'keys-first-two',
             'SORT' => 'keys-first', // TODO
+            'SORT_RO' => 'keys-first',
             'DUMP' => 'keys-first',
             'RESTORE' => 'keys-first',
             'OBJECT' => 'keys-object-subcommand',
@@ -669,6 +758,8 @@ class RedisStrategyTest extends PredisTestCase
             'DECR' => 'keys-first',
             'DECRBY' => 'keys-first',
             'GET' => 'keys-first',
+            'GETDEL' => 'keys-first',
+            'GETEX' => 'keys-first-with-arguments',
             'GETBIT' => 'keys-first',
             'MGET' => 'keys-all',
             'SET' => 'keys-first',
@@ -680,26 +771,37 @@ class RedisStrategyTest extends PredisTestCase
             'INCREX' => 'keys-first',
             'SETBIT' => 'keys-first',
             'SETEX' => 'keys-first',
+            'PSETEX' => 'keys-first',
             'MSET' => 'keys-interleaved',
             'MSETNX' => 'keys-interleaved',
+            'MSETEX' => 'keys-multiple',
             'SETNX' => 'keys-first',
             'SETRANGE' => 'keys-first',
             'STRLEN' => 'keys-first',
+            'LCS' => 'keys-multiple',
+            'DELEX' => 'keys-first',
+            'DIGEST' => 'keys-first',
             'SUBSTR' => 'keys-first',
             'BITOP' => 'keys-bitop',
             'BITCOUNT' => 'keys-first',
             'BITFIELD' => 'keys-first',
+            'BITFIELD_RO' => 'keys-first',
+            'BITPOS' => 'keys-first',
             'BITRANGEINTARRAY' => 'keys-first',
 
             /* commands operating on lists */
             'LINSERT' => 'keys-first',
             'LINDEX' => 'keys-first',
             'LLEN' => 'keys-first',
+            'LMOVE' => 'keys-first-two',
             'LMOVEM' => 'keys-first-two',
+            'LMPOP' => 'keys-multiple',
             'LPOP' => 'keys-first',
             'RPOP' => 'keys-first',
             'RPOPLPUSH' => 'keys-all',
+            'BLMOVE' => 'keys-first-two',
             'BLMOVEM' => 'keys-first-two',
+            'BLMPOP' => 'keys-multiple',
             'BLPOP' => 'keys-blockinglist',
             'BRPOP' => 'keys-blockinglist',
             'BRPOPLPUSH' => 'keys-blockinglist',
@@ -737,12 +839,17 @@ class RedisStrategyTest extends PredisTestCase
             'SCARD' => 'keys-first',
             'SDIFF' => 'keys-all',
             'SDIFFSTORE' => 'keys-all',
+            'SDIFFCARD' => 'keys-multiple',
             'SINTER' => 'keys-all',
             'SINTERSTORE' => 'keys-all',
+            'SINTERCARD' => 'keys-multiple',
             'SUNION' => 'keys-all',
             'SUNIONSTORE' => 'keys-all',
+            'SUNIONCARD' => 'keys-multiple',
             'SISMEMBER' => 'keys-first',
+            'SMISMEMBER' => 'keys-first',
             'SMEMBERS' => 'keys-first',
+            'SMOVE' => 'keys-first-two',
             'SSCAN' => 'keys-first',
             'SPOP' => 'keys-first',
             'SRANDMEMBER' => 'keys-first',
@@ -762,9 +869,21 @@ class RedisStrategyTest extends PredisTestCase
             'ZADD' => 'keys-first',
             'ZCARD' => 'keys-first',
             'ZCOUNT' => 'keys-first',
+            'ZDIFF' => 'keys-multiple',
+            'ZDIFFSTORE' => 'keys-multiple',
             'ZINCRBY' => 'keys-first',
+            'ZINTER' => 'keys-multiple',
+            'ZINTERCARD' => 'keys-multiple',
             'ZINTERSTORE' => 'keys-zaggregated',
+            'ZMPOP' => 'keys-multiple',
+            'BZMPOP' => 'keys-multiple',
+            'ZPOPMAX' => 'keys-first',
+            'ZPOPMIN' => 'keys-first',
+            'BZPOPMAX' => 'keys-multiple',
+            'BZPOPMIN' => 'keys-multiple',
+            'ZRANDMEMBER' => 'keys-first',
             'ZRANGE' => 'keys-first',
+            'ZRANGESTORE' => 'keys-multiple',
             'ZRANGEBYSCORE' => 'keys-first',
             'ZRANK' => 'keys-first',
             'ZREM' => 'keys-first',
@@ -778,6 +897,7 @@ class RedisStrategyTest extends PredisTestCase
             'ZMOVE' => 'keys-first-two',
             'BZMOVE' => 'keys-first-two',
             'ZMOVEMEMBER' => 'keys-first-two',
+            'ZUNION' => 'keys-multiple',
             'ZUNIONSTORE' => 'keys-zaggregated',
             'ZSCAN' => 'keys-first',
             'ZLEXCOUNT' => 'keys-first',
@@ -792,12 +912,14 @@ class RedisStrategyTest extends PredisTestCase
             'HGETALL' => 'keys-first',
             'HMGET' => 'keys-first',
             'HMSET' => 'keys-first',
+            'HRANDFIELD' => 'keys-first',
             'HINCRBY' => 'keys-first',
             'HINCRBYFLOAT' => 'keys-first',
             'HKEYS' => 'keys-first',
             'HLEN' => 'keys-first',
             'HSET' => 'keys-first',
             'HSETNX' => 'keys-first',
+            'HSETEX' => 'keys-first-with-arguments',
             'HVALS' => 'keys-first',
             'HSCAN' => 'keys-first',
             'HSTRLEN' => 'keys-first',
@@ -865,6 +987,8 @@ class RedisStrategyTest extends PredisTestCase
             'EVALSHA' => 'keys-script',
             'EVAL_RO' => 'keys-script-ro',
             'EVALSHA_RO' => 'keys-script-ro',
+            'FCALL' => 'keys-multiple',
+            'FCALL_RO' => 'keys-multiple',
 
             /* server */
             'INFO' => 'keys-fake',
@@ -874,6 +998,8 @@ class RedisStrategyTest extends PredisTestCase
             'GEOHASH' => 'keys-first',
             'GEOPOS' => 'keys-first',
             'GEODIST' => 'keys-first',
+            'GEOSEARCH' => 'keys-first-with-arguments',
+            'GEOSEARCHSTORE' => 'keys-multiple',
             'GEORADIUS' => 'keys-georadius',
             'GEORADIUSBYMEMBER' => 'keys-georadius',
 

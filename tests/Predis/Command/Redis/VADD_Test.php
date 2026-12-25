@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 use UnexpectedValueException;
 
@@ -70,6 +71,20 @@ class VADD_Test extends PredisCommandTestCase
     {
         $this->assertTrue($this->getCommand()->parseResponse(1));
         $this->assertFalse($this->getCommand()->parseResponse(0));
+    }
+
+    /**
+     * @dataProvider prefixKeysProvider
+     * @group disconnected
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments($actualArguments);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -208,6 +223,20 @@ class VADD_Test extends PredisCommandTestCase
                     'key', [0.1, 0.2, 0.3], 'elem', null, false, VADD::QUANT_DEFAULT, null, null, 10,
                 ],
                 ['key', 'VALUES', 3, 0.1, 0.2, 0.3, 'elem', 'M', 10],
+            ],
+        ];
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with vector values' => [
+                ['key', [0.1, 0.2, 0.3], 'elem'],
+                ['prefix:key', 'VALUES', 3, 0.1, 0.2, 0.3, 'elem'],
+            ],
+            'with FP32 blob and all options' => [
+                ['key', 'blob', 'elem', 2, true, VADD::QUANT_Q8, 100, ['attr' => 'value'], 16],
+                ['prefix:key', 'REDUCE', 2, 'FP32', 'blob', 'elem', 'CAS', 'Q8', 'EF', 100, 'SETATTR', '{"attr":"value"}', 'M', 16],
             ],
         ];
     }

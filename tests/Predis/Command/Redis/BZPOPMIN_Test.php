@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Response\ServerException;
 use UnexpectedValueException;
 
@@ -31,6 +32,22 @@ class BZPOPMIN_Test extends PredisCommandTestCase
     protected function getExpectedId(): string
     {
         return 'BZPOPMIN';
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider prefixKeysProvider
+     */
+    public function testPrefixKeys(array $actualArguments, array $expectedArguments): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $prefix = 'prefix:';
+
+        $command->setArguments($actualArguments);
+        $command->prefixKeys($prefix);
+
+        $this->assertSame($expectedArguments, $command->getArguments());
     }
 
     /**
@@ -97,5 +114,19 @@ class BZPOPMIN_Test extends PredisCommandTestCase
 
         $redis->set('bzpopmin_foo', 'bar');
         $redis->bzpopmin(['bzpopmin_foo'], 0);
+    }
+
+    public function prefixKeysProvider(): array
+    {
+        return [
+            'with one key' => [
+                [['key1'], 10],
+                ['prefix:key1', 10],
+            ],
+            'with multiple keys' => [
+                [['key1', 'key2', 'key3'], 10],
+                ['prefix:key1', 'prefix:key2', 'prefix:key3', 10],
+            ],
+        ];
     }
 }

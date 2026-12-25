@@ -12,6 +12,7 @@
 
 namespace Predis\Command\Redis;
 
+use Predis\Command\PrefixableCommand;
 use Predis\Command\Redis\Utils\VectorUtility;
 
 class VINFO_Test extends PredisCommandTestCase
@@ -49,6 +50,19 @@ class VINFO_Test extends PredisCommandTestCase
     public function testParseResponse(): void
     {
         $this->assertEquals(['key' => 'value'], $this->getCommand()->parseResponse(['key', 'value']));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPrefixKeys(): void
+    {
+        /** @var PrefixableCommand $command */
+        $command = $this->getCommand();
+        $command->setArguments(['key']);
+        $command->prefixKeys('prefix:');
+
+        $this->assertSame(['prefix:key'], $command->getArguments());
     }
 
     /**

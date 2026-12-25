@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis\Json;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 /**
  * @see https://redis.io/commands/json.debug/
@@ -24,5 +24,22 @@ class JSONDEBUG extends RedisCommand
     public function getId()
     {
         return 'JSON.DEBUG';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $arguments = $this->getArguments();
+
+        // Only the MEMORY subcommand takes a key (HELP does not).
+        if (count($arguments) < 2 || 'MEMORY' !== strtoupper((string) $arguments[0])) {
+            return;
+        }
+
+        $arguments[1] = $prefix . $arguments[1];
+
+        $this->setRawArguments($arguments);
     }
 }

@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 class HPERSIST extends RedisCommand
 {
@@ -27,5 +27,13 @@ class HPERSIST extends RedisCommand
         $processedArguments = array_merge($processedArguments, $arguments[1]);
 
         parent::setArguments($processedArguments);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $this->applyPrefixForFirstArgument($prefix);
     }
 }

@@ -12,7 +12,7 @@
 
 namespace Predis\Command\Redis;
 
-use Predis\Command\Command as RedisCommand;
+use Predis\Command\PrefixableCommand as RedisCommand;
 
 /**
  * @see https://redis.io/commands/?name=cluster
@@ -22,5 +22,19 @@ class CLUSTER extends RedisCommand
     public function getId()
     {
         return 'CLUSTER';
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function prefixKeys($prefix)
+    {
+        $arguments = $this->getArguments();
+
+        // Only CLUSTER KEYSLOT takes a key (as its second argument).
+        if (isset($arguments[0], $arguments[1]) && strtoupper((string) $arguments[0]) === 'KEYSLOT') {
+            $arguments[1] = $prefix . $arguments[1];
+            $this->setRawArguments($arguments);
+        }
     }
 }

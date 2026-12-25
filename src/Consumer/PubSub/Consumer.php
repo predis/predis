@@ -20,6 +20,7 @@ use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Consumer\AbstractConsumer;
 use Predis\NotSupportedException;
+use Predis\Observability\ObservabilityInstance;
 
 /**
  * PUB/SUB consumer abstraction.
@@ -33,6 +34,7 @@ class Consumer extends AbstractConsumer
     public const PSUBSCRIBE = 'psubscribe';
     public const PUNSUBSCRIBE = 'punsubscribe';
     public const MESSAGE = 'message';
+    public const SMESSAGE = 'smessage';
     public const PMESSAGE = 'pmessage';
     public const PONG = 'pong';
 
@@ -116,11 +118,23 @@ class Consumer extends AbstractConsumer
      */
     protected function writeRequest($method, $arguments)
     {
-        $this->client->getConnection()->writeRequest(
-            $this->client->createCommand($method,
-                Command::normalizeArguments($arguments)
-            )
-        );
+        $command = $this->client->createCommand($method, Command::normalizeArguments($arguments));
+        $collector = ObservabilityInstance::getInstance()->getCollector();
+
+        if ($collector === null) {
+            $this->client->getConnection()->writeRequest($command);
+
+            return;
+        }
+
+        // A subscription can open the connection, which is recorded with the custom attributes of the client.
+        $outer = $collector->setClientAttributes($this->getMetricAttributes());
+
+        try {
+            $this->client->getConnection()->writeRequest($command);
+        } finally {
+            $collector->setClientAttributes($outer);
+        }
     }
 
     /**
@@ -311,6 +325,11 @@ class Consumer extends AbstractConsumer
                 // no break
 
             case self::MESSAGE:
+            case self::SMESSAGE:
+                if ($response[0] === self::MESSAGE) {
+                    $this->recordReceivedMessage($response[1]);
+                }
+
                 return (object) [
                     'kind' => $response[0],
                     'channel' => $response[1],
@@ -318,6 +337,8 @@ class Consumer extends AbstractConsumer
                 ];
 
             case self::PMESSAGE:
+                $this->recordReceivedMessage($response[2]);
+
                 return (object) [
                     'kind' => $response[0],
                     'pattern' => $response[1],
@@ -335,6 +356,18 @@ class Consumer extends AbstractConsumer
                 throw new ClientException(
                     "Unknown message type '{$response[0]}' received in the PUB/SUB context."
                 );
+        }
+    }
+
+    /**
+     * Reports a received message to the metrics collector, with the custom attributes of the client.
+     *
+     * @param mixed $channel Channel the message was published to.
+     */
+    protected function recordReceivedMessage($channel): void
+    {
+        if ($collector = ObservabilityInstance::getInstance()->getCollector()) {
+            $collector->recordPubSubMessage('in', $channel, false, $this->getMetricAttributes());
         }
     }
 

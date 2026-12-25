@@ -23,10 +23,12 @@ use Predis\Connection\Cluster\RedisCluster;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\Replication\ReplicationInterface;
+use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Observability\ObservabilityInstance;
+use Predis\Observability\OTelConfig;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
 use Predis\Response\ServerException;
-use Predis\TimeoutException;
 use SplQueue;
 use Throwable;
 
@@ -45,12 +47,28 @@ class Pipeline implements ClientContextInterface
     private $running = false;
 
     /**
+     * @var array<string, mixed>|null
+     */
+    private $metricAttributes;
+
+    /**
      * @param ClientInterface $client Client instance used by the context.
      */
     public function __construct(ClientInterface $client)
     {
         $this->client = $client;
         $this->pipeline = new SplQueue();
+    }
+
+    /**
+     * Returns the custom metric attributes of the client, read once.
+     *
+     * @return array<string, mixed>
+     */
+    private function getMetricAttributes(): array
+    {
+        return $this->metricAttributes
+            ?? $this->metricAttributes = OTelConfig::clientAttributes($this->client->getOptions());
     }
 
     /**
@@ -179,14 +197,13 @@ class Pipeline implements ClientContextInterface
                 return $this->executePipelineInternal($connection, $commands);
             },
             function (Throwable $e) use (&$commands, $backupQueue, $connection) {
-                if (!$e instanceof CommunicationException) {
+                if (!$e instanceof CommunicationException && !$e instanceof StreamInitException) {
                     throw $e;
                 }
 
                 if ($connection instanceof AggregateConnectionInterface) {
                     $this->onAggregateConnectionFailCallback($connection, $e);
                 } else {
-                    $connection = $e->getConnection();
                     $connection->disconnect();
                 }
 
@@ -307,19 +324,41 @@ class Pipeline implements ClientContextInterface
     public function flushPipeline($send = true)
     {
         if ($send && !$this->pipeline->isEmpty()) {
-            $connection = $this->getConnection();
+            $collector = ObservabilityInstance::getInstance()->getCollector();
+            // What is recorded while the pipeline runs carries the custom attributes of its client.
+            $outer = $collector
+                ? $collector->setClientAttributes($this->getMetricAttributes())
+                : [];
 
             try {
-                $responses = $this->executePipeline($connection, $this->pipeline);
-            } catch (Throwable $exception) {
-                $this->pipeline = new SplQueue();
+                $connection = $this->getConnection();
 
                 try {
-                    if ($connection->isConnected()) {
-                        $connection->disconnect();
+                    if ($collector === null || !$collector->tracksOperation('PIPELINE')) {
+                        $responses = $this->executePipeline($connection, $this->pipeline);
+                    } else {
+                        $responses = $collector->measureOperation(
+                            'PIPELINE',
+                            $connection,
+                            function () use ($connection) {
+                                return $this->executePipeline($connection, $this->pipeline);
+                            }
+                        );
                     }
-                } finally {
-                    throw $exception;
+                } catch (Throwable $exception) {
+                    $this->pipeline = new SplQueue();
+
+                    try {
+                        if ($connection->isConnected()) {
+                            $connection->disconnect();
+                        }
+                    } finally {
+                        throw $exception;
+                    }
+                }
+            } finally {
+                if ($collector !== null) {
+                    $collector->setClientAttributes($outer);
                 }
             }
 
@@ -405,32 +444,25 @@ class Pipeline implements ClientContextInterface
      * Handle aggregate connection exception.
      *
      * @param  AggregateConnectionInterface $connection
-     * @param  CommunicationException       $e
+     * @param  Throwable                    $e
      * @return void
      */
     private function onAggregateConnectionFailCallback(AggregateConnectionInterface $connection, Throwable $e)
     {
-        if ($e instanceof ConnectionException) {
-            $nodeConnection = $e->getConnection();
+        // Other nodes still hold unread responses of the failed attempt.
+        $connection->disconnect();
 
-            if ($nodeConnection) {
-                $nodeConnection->disconnect();
-                $connection->remove($nodeConnection);
-            }
-
-            if ($connection instanceof RedisCluster) {
-                if ($connection->useClusterSlots) {
-                    $connection->askSlotMap();
-                }
-            }
+        if ($e instanceof ConnectionException && $nodeConnection = $e->getConnection()) {
+            $nodeConnection->disconnect();
+            $connection->remove($nodeConnection);
         }
 
-        if ($e instanceof TimeoutException) {
-            $nodeConnection = $e->getConnection();
-
-            if ($nodeConnection) {
-                $nodeConnection->disconnect();
-            }
+        if (
+            ($e instanceof ConnectionException || $e instanceof StreamInitException)
+            && $connection instanceof RedisCluster
+            && $connection->useClusterSlots
+        ) {
+            $connection->askSlotMap();
         }
     }
 }

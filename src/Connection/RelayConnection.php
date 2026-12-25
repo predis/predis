@@ -129,7 +129,7 @@ class RelayConnection extends AbstractConnection
     /**
      * Checks if the Relay extension is loaded in PHP.
      */
-    private function assertExtensions()
+    private function assertExtensions(): void
     {
         if (!extension_loaded('relay')) {
             throw new NotSupportedException(
@@ -423,7 +423,11 @@ class RelayConnection extends AbstractConnection
             if ($response instanceof ErrorResponseInterface && ($command->getId() === 'CLIENT')) {
                 // Do nothing on CLIENT SETINFO command failure
             } elseif ($response instanceof ErrorResponseInterface) {
-                $this->onConnectionError("`{$command->getId()}` failed: {$response->getMessage()}", 0);
+                $this->onConnectionError(
+                    "`{$command->getId()}` failed: {$response->getMessage()}",
+                    0,
+                    new ServerException($response->getMessage())
+                );
             }
         }
 
@@ -434,6 +438,8 @@ class RelayConnection extends AbstractConnection
                 unset($this->sessionCommands[$key]);
             }
         }
+
+        $this->onConnected();
     }
 
     /**
