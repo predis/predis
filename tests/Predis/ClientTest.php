@@ -1462,6 +1462,36 @@ class ClientTest extends PredisTestCase
     /**
      * @group connected
      * @group cluster
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testShardedPubSubLoopReadsFromTheNodeWithData(): void
+    {
+        $options = ['cluster' => 'redis', 'parameters' => ['read_write_timeout' => 2]];
+        $client = new Client($this->getDefaultParametersArray(), $options);
+        $publisher = new Client($this->getDefaultParametersArray(), $options);
+
+        // Connect every node, so that only one of them has data to read.
+        foreach ($client->getConnection() as $node) {
+            $node->connect();
+        }
+
+        $pubsub = $client->pubSubLoop(['ssubscribe' => 'chan:a']);
+
+        $pubsub->rewind();
+        $this->assertSame('ssubscribe', $pubsub->current()->kind);
+
+        $publisher->spublish('chan:a', 'hello');
+
+        $pubsub->next();
+        $message = $pubsub->current();
+        $this->assertSame('smessage', $message->kind);
+        $this->assertSame('hello', $message->payload);
+    }
+
+    /**
+     * @group connected
+     * @group cluster
      * @requiresRedisVersion >= 2.0.0
      * @requires PHP >= 7.4
      * @requires extension relay

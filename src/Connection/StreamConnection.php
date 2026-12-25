@@ -333,7 +333,13 @@ class StreamConnection extends AbstractConnection
      */
     public function hasDataToRead(): bool
     {
-        return !$this->getResource()->eof();
+        if (!$this->isConnected()) {
+            return false;
+        }
+
+        $stream = $this->getResource();
+
+        return $stream instanceof Stream ? $stream->hasDataToRead() : !$stream->eof();
     }
 
     /**

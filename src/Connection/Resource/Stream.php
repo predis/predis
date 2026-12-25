@@ -303,6 +303,27 @@ class Stream implements StreamInterface
     }
 
     /**
+     * Checks without blocking whether the stream has data to read, including
+     * data buffered by PHP, or has reached EOF.
+     *
+     * @return bool
+     * @throws RuntimeException
+     */
+    public function hasDataToRead(): bool
+    {
+        if (!isset($this->stream)) {
+            throw new RuntimeException('Stream is detached');
+        }
+
+        $read = [$this->stream];
+        $write = $except = null;
+
+        // A failed select, e.g. on a descriptor above FD_SETSIZE, counts as
+        // ready so that the caller falls back to a blocking read.
+        return @stream_select($read, $write, $except, 0) !== 0;
+    }
+
+    /**
      * {@inheritDoc}
      */
     public function getContents(): string
