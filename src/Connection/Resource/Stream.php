@@ -343,9 +343,6 @@ class Stream implements StreamInterface
             $line = '';
             while (($remaining = $deadline - microtime(true)) > 0) {
                 $chunk = $length === -1 ? @fgets($this->stream) : @fread($this->stream, $length);
-                if (microtime(true) >= $deadline) {
-                    break;
-                }
                 if ($chunk !== false && $chunk !== '') {
                     if ($length !== -1) {
                         return $chunk;
@@ -354,6 +351,10 @@ class Stream implements StreamInterface
                     if (substr($line, -1) === "\n") {
                         return $line;
                     }
+                }
+
+                if (microtime(true) >= $deadline) {
+                    break;
                 }
 
                 if ($this->eof()) {
