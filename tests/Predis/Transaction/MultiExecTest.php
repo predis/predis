@@ -2292,6 +2292,7 @@ class MultiExecTest extends PredisTestCase
     /**
      * @group connected
      * @group cluster
+     * @group relay-incompatible
      * @dataProvider connectionPersistence
      * @requiresRedisVersion >= 3.0.0
      */
@@ -2459,6 +2460,7 @@ class MultiExecTest extends PredisTestCase
     /**
      * @group connected
      * @group cluster
+     * @group relay-incompatible
      * @dataProvider connectionPersistence
      * @requiresRedisVersion >= 3.0.0
      */
