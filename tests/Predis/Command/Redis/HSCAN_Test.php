@@ -95,6 +95,34 @@ class HSCAN_Test extends PredisCommandTestCase
     /**
      * @group disconnected
      */
+    public function testNoValuesAsKeyOrPattern(): void
+    {
+        $command = $this->getCommand();
+        $raw = ['0', ['NOVALUES', 'value']];
+        $expected = ['0', ['NOVALUES' => 'value']];
+
+        $command->setArguments(['NOVALUES', 0]);
+        $this->assertSame($expected, $command->parseResponse($raw));
+
+        $command->setArguments(['key', 0, ['MATCH' => 'NOVALUES']]);
+        $this->assertSame($expected, $command->parseResponse($raw));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testLowercaseNoValuesOption(): void
+    {
+        $command = $this->getCommand();
+        $command->setArguments(['key', 0, 'COUNT', 10, 'novalues', 'MATCH', '*']);
+        $raw = ['0', ['one', 'two']];
+
+        $this->assertSame($raw, $command->parseResponse($raw));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testPrefixKeys(): void
     {
         /** @var PrefixableCommand $command */
@@ -174,6 +202,19 @@ class HSCAN_Test extends PredisCommandTestCase
         $response = $redis->hscan('key', 0, ['MATCH' => 'field:t*', 'NOVALUES' => true]);
 
         $this->assertSame(['field:two', 'field:three'], $response[1]);
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 7.4.0
+     */
+    public function testNoValuesAsPatternAndOptionResp3(): void
+    {
+        $redis = $this->getResp3Client();
+        $redis->hset('key', 'NOVALUES', 'value');
+
+        $this->assertSame(['0', ['NOVALUES' => 'value']], $redis->hscan('key', 0, 'MATCH', 'NOVALUES'));
+        $this->assertSame(['0', ['NOVALUES']], $redis->hscan('key', 0, 'novalues'));
     }
 
     /**
