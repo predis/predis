@@ -36,7 +36,7 @@ trait ByLexByScore
         $argument = $arguments[static::$byLexByScoreArgumentPositionOffset];
 
         if (is_string($argument) && in_array(strtoupper($argument), self::$argumentsEnum)) {
-            $argument = self::$argumentsEnum[$argument];
+            $argument = self::$argumentsEnum[strtolower($argument)];
         } else {
             throw new UnexpectedValueException('By argument accepts only "bylex" and "byscore" values');
         }
