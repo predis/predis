@@ -178,153 +178,34 @@ class ACL_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @return void
      * @requiresRedisVersion >= 7.9.0
      */
     public function testSetModuleCommandPrivileges(): void
     {
-        $redis = $this->getClient();
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                'reset',
-                'nopass',
-                'on'
-            )
-        );
-
-        $this->assertEquals('OK', $redis->auth('testUser', ''));
-
-        $this->expectException(ServerException::class);
-        $redis->ftcreate('test', [new TextField('foo')]);
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+ft.create',
-                '+ft.search'
-            )
-        );
-
-        $this->assertEquals('OK', $redis->ftcreate('test', [new TextField('foo')]));
-        $this->assertEmpty($redis->ftsearch('test', '*'));
-
-        $this->expectException(ServerException::class);
-        $redis->jsonset('test', '$', '{"key":"value"}');
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+json.set'
-            )
-        );
-
-        $this->assertEquals('OK', $redis->jsonset('test', '$', '{"key":"value"}'));
-
-        $this->expectException(ServerException::class);
-        $redis->bfadd('test', 'value');
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+bf.add'
-            )
-        );
-
-        $this->assertEquals(1, $redis->bfadd('test', 'value'));
-
-        $this->expectException(ServerException::class);
-        $redis->tsadd('test', time(), 0.01);
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+ts.add'
-            )
-        );
-
-        $this->assertEquals(1, $redis->tsadd('test', time(), 0.01));
+        $this->assertModuleCommandsRequirePrivileges([
+            'search' => ['+ft.create', '+ft.search'],
+            'json' => ['+json.set'],
+            'bloom' => ['+bf.add'],
+            'timeseries' => ['+ts.add'],
+        ]);
     }
 
     /**
      * @group connected
+     * @group relay-incompatible
      * @return void
      * @requiresRedisVersion >= 7.9.0
      */
     public function testSetModuleCategoryPrivileges(): void
     {
-        $redis = $this->getClient();
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                'reset',
-                'nopass',
-                'on'
-            )
-        );
-
-        $this->assertEquals('OK', $redis->auth('testUser', ''));
-
-        $this->expectException(ServerException::class);
-        $redis->ftcreate('test', [new TextField('foo')]);
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+@search'
-            )
-        );
-
-        $this->assertEquals('OK', $redis->ftcreate('test', [new TextField('foo')]));
-        $this->assertEmpty($redis->ftsearch('test', '*'));
-
-        $this->expectException(ServerException::class);
-        $redis->jsonset('test', '$', '{"key":"value"}');
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+@json'
-            )
-        );
-
-        $this->assertEquals('OK', $redis->jsonset('test', '$', '{"key":"value"}'));
-
-        $this->expectException(ServerException::class);
-        $redis->bfadd('test', 'value');
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+@bloom'
-            )
-        );
-
-        $this->assertEquals(1, $redis->bfadd('test', 'value'));
-
-        $this->expectException(ServerException::class);
-        $redis->tsadd('test', time(), 0.01);
-
-        $this->assertEquals(
-            'OK',
-            $redis->acl->setUser(
-                'testUser',
-                '+@timeseries'
-            )
-        );
-
-        $this->assertEquals(1, $redis->tsadd('test', time(), 0.01));
+        $this->assertModuleCommandsRequirePrivileges([
+            'search' => ['+@search'],
+            'json' => ['+@json'],
+            'bloom' => ['+@bloom'],
+            'timeseries' => ['+@timeseries'],
+        ]);
     }
 
     /**
@@ -366,5 +247,66 @@ class ACL_Test extends PredisCommandTestCase
         $this->expectExceptionMessage("ERR Error in ACL SETUSER modifier 'foobar'");
 
         $redis->acl->setUser('Test', 'foobar');
+    }
+
+    /**
+     * Checks that a user without permissions can't run a command of each
+     * module, and can once the module's rules are granted.
+     *
+     * @param array<string, string[]> $rules ACL rules to grant, by module
+     */
+    private function assertModuleCommandsRequirePrivileges(array $rules): void
+    {
+        $admin = $this->getClient();
+
+        $this->assertEquals('OK', $admin->acl->setUser('testUser', 'reset', 'nopass', 'on', 'allkeys'));
+
+        try {
+            $redis = $this->getClient(false);
+            $this->assertEquals('OK', $redis->auth('testUser', ''));
+
+            $this->assertCommandDenied('ft.create', static function () use ($redis) {
+                $redis->ftcreate('index', [new TextField('foo')]);
+            });
+            $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['search']));
+            $this->assertEquals('OK', $redis->ftcreate('index', [new TextField('foo')]));
+            $this->assertSame([0], $redis->ftsearch('index', '*'));
+
+            $this->assertCommandDenied('json.set', static function () use ($redis) {
+                $redis->jsonset('json', '$', '{"key":"value"}');
+            });
+            $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['json']));
+            $this->assertEquals('OK', $redis->jsonset('json', '$', '{"key":"value"}'));
+
+            $this->assertCommandDenied('bf.add', static function () use ($redis) {
+                $redis->bfadd('bloom', 'value');
+            });
+            $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['bloom']));
+            $this->assertEquals(1, $redis->bfadd('bloom', 'value'));
+
+            $this->assertCommandDenied('ts.add', static function () use ($redis) {
+                $redis->tsadd('timeseries', 1000, 0.01);
+            });
+            $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['timeseries']));
+            $this->assertEquals(1000, $redis->tsadd('timeseries', 1000, 0.01));
+        } finally {
+            $admin->acl->delUser('testUser');
+        }
+    }
+
+    private function assertCommandDenied(string $command, callable $callback): void
+    {
+        try {
+            $callback();
+        } catch (ServerException $exception) {
+            $this->assertStringContainsStringIgnoringCase(
+                "no permissions to run the '{$command}' command",
+                $exception->getMessage()
+            );
+
+            return;
+        }
+
+        $this->fail("Expected the '{$command}' command to be denied");
     }
 }
