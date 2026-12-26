@@ -278,8 +278,11 @@ BUFFER;
 
         $this->assertEquals('OK', $redis->client->setInfo('LIB-NAME', 'lib'));
         $this->assertEquals('OK', $redis->client->setInfo('LIB-VER', '1.0.0'));
-        $this->assertSame('lib', $redis->client->list()[0]['lib-name']);
-        $this->assertSame('1.0.0', $redis->client->list()[0]['lib-ver']);
+
+        [$client] = $redis->client->list(null, $redis->client('ID'));
+
+        $this->assertSame('lib', $client['lib-name']);
+        $this->assertSame('1.0.0', $client['lib-ver']);
     }
 
     /**
