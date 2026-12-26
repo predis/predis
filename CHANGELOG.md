@@ -21,6 +21,9 @@
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
 - Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
 
+### Fixed
+- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command and shifting all later replies; a running Pub/Sub or push consumer now receives the frames that other commands read before their reply, also on cluster and replication connections (#1791)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)

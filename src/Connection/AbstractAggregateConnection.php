@@ -14,9 +14,87 @@ namespace Predis\Connection;
 
 use Predis\Command\Command;
 use Predis\Command\CommandInterface;
+use SplObjectStorage;
 
-abstract class AbstractAggregateConnection implements AggregateConnectionInterface
+abstract class AbstractAggregateConnection implements AggregateConnectionInterface, PushCallbackAwareInterface
 {
+    /**
+     * @var callable|null
+     */
+    private $pushCallback;
+
+    /**
+     * Node connections that get the push callback.
+     *
+     * @var SplObjectStorage|null
+     */
+    private $pushNodes;
+
+    /**
+     * Sets the push callback on every node connection, including the ones
+     * added later, e.g. when a cluster connects to a new node.
+     *
+     * {@inheritDoc}
+     */
+    public function setPushCallback(?callable $callback): void
+    {
+        $this->pushCallback = $callback;
+
+        foreach ($this->pushNodes ?? [] as $connection) {
+            $connection->setPushCallback($callback);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getPushCallback(): ?callable
+    {
+        return $this->pushCallback;
+    }
+
+    /**
+     * Gives the push callback to a node connection added to the aggregate.
+     *
+     * @param  NodeConnectionInterface $connection
+     * @return void
+     */
+    protected function addPushNode(NodeConnectionInterface $connection): void
+    {
+        if (!$connection instanceof PushCallbackAwareInterface) {
+            return;
+        }
+
+        $this->pushNodes = $this->pushNodes ?? new SplObjectStorage();
+        $this->pushNodes->attach($connection);
+
+        if ($this->pushCallback !== null) {
+            $connection->setPushCallback($this->pushCallback);
+        }
+    }
+
+    /**
+     * Takes the push callback back from a node connection removed from the aggregate.
+     *
+     * @param  NodeConnectionInterface $connection
+     * @return void
+     */
+    protected function removePushNode(NodeConnectionInterface $connection): void
+    {
+        if (!$connection instanceof PushCallbackAwareInterface
+            || $this->pushNodes === null
+            || !$this->pushNodes->contains($connection)
+        ) {
+            return;
+        }
+
+        $this->pushNodes->detach($connection);
+
+        if ($this->pushCallback !== null && $connection->getPushCallback() === $this->pushCallback) {
+            $connection->setPushCallback(null);
+        }
+    }
+
     /**
      * {@inheritDoc}
      */

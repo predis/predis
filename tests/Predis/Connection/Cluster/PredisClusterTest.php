@@ -16,6 +16,7 @@ use Predis\Command\CommandInterface;
 use Predis\Command\Redis\GET;
 use Predis\Command\Redis\SET;
 use Predis\Connection\Parameters;
+use Predis\Connection\StreamConnection;
 use PredisTestCase;
 
 class PredisClusterTest extends PredisTestCase
@@ -585,5 +586,52 @@ class PredisClusterTest extends PredisTestCase
             ->method('write');
 
         $cluster->write($command->serializeCommand());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPushCallbackIsSetOnNodesAddedBeforeAndAfterIt(): void
+    {
+        $connection1 = new StreamConnection(new Parameters(['port' => 7001]));
+        $connection2 = new StreamConnection(new Parameters(['port' => 7002]));
+        $callback = static function () {};
+
+        $cluster = new PredisCluster(new Parameters());
+        $cluster->add($connection1);
+        $cluster->setPushCallback($callback);
+        $cluster->add($connection2);
+
+        $this->assertSame($callback, $cluster->getPushCallback());
+        $this->assertSame($callback, $connection1->getPushCallback());
+        $this->assertSame($callback, $connection2->getPushCallback());
+
+        $cluster->setPushCallback(null);
+
+        $this->assertNull($connection1->getPushCallback());
+        $this->assertNull($connection2->getPushCallback());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRemovedNodeNoLongerGetsThePushCallback(): void
+    {
+        $connection1 = new StreamConnection(new Parameters(['port' => 7001]));
+        $connection2 = new StreamConnection(new Parameters(['port' => 7002]));
+        $callback = static function () {};
+
+        $cluster = new PredisCluster(new Parameters());
+        $cluster->add($connection1);
+        $cluster->add($connection2);
+        $cluster->setPushCallback($callback);
+        $cluster->remove($connection1);
+
+        $this->assertNull($connection1->getPushCallback());
+        $this->assertSame($callback, $connection2->getPushCallback());
+
+        $cluster->setPushCallback(static function () {});
+
+        $this->assertNull($connection1->getPushCallback());
     }
 }
