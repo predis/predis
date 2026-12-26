@@ -50,7 +50,7 @@ trait Sorting
 
         parent::setArguments(array_merge(
             $argumentsBefore,
-            [self::$sortingEnum[$argument]],
+            [self::$sortingEnum[strtolower($argument)]],
             $argumentsAfter
         ));
     }

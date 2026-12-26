@@ -91,6 +91,11 @@ class ByLexByScoreTest extends PredisTestCase
                 ['first argument', 'byscore', 'third argument'],
                 ['first argument', 'BYSCORE', 'third argument'],
             ],
+            'by argument in uppercase' => [
+                0,
+                ['BYSCORE'],
+                ['BYSCORE'],
+            ],
         ];
     }
 

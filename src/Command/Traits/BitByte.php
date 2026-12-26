@@ -30,7 +30,7 @@ trait BitByte
         }
 
         if (in_array(strtoupper($value), self::$argumentEnum, true)) {
-            $arguments[] = self::$argumentEnum[$value];
+            $arguments[] = self::$argumentEnum[strtolower($value)];
         } else {
             $arguments[] = $value;
         }

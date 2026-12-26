@@ -87,6 +87,11 @@ class AggregateTest extends PredisTestCase
                 ['sum'],
                 ['AGGREGATE', 'SUM'],
             ],
+            'with uppercase value' => [
+                0,
+                ['MAX'],
+                ['AGGREGATE', 'MAX'],
+            ],
         ];
     }
 

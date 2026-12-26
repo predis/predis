@@ -180,6 +180,10 @@ class SORT_RO_Test extends PredisCommandTestCase
                 ['key', null, null, [], 'desc'],
                 ['key', 'DESC'],
             ],
+            'with sorting argument in uppercase' => [
+                ['key', null, null, [], 'DESC'],
+                ['key', 'DESC'],
+            ],
             'with ALPHA argument' => [
                 ['key', null, null, [], null, true],
                 ['key', 'ALPHA'],
@@ -212,6 +216,11 @@ class SORT_RO_Test extends PredisCommandTestCase
             'with sorting - DESC' => [
                 ['key', 2, 1],
                 ['key', null, null, [], 'desc', false],
+                ['2', '1'],
+            ],
+            'with sorting - uppercase DESC' => [
+                ['key', 2, 1],
+                ['key', null, null, [], 'DESC', false],
                 ['2', '1'],
             ],
             'with sorting lexicographically' => [
