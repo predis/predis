@@ -48,7 +48,7 @@ trait Aggregate
         $argument = $arguments[static::$aggregateArgumentPositionOffset];
 
         if (is_string($argument) && in_array(strtoupper($argument), self::$aggregateValuesEnum)) {
-            $argument = self::$aggregateValuesEnum[$argument];
+            $argument = self::$aggregateValuesEnum[strtolower($argument)];
         } else {
             $enumValues = implode(', ', array_keys(self::$aggregateValuesEnum));
             throw new UnexpectedValueException("Aggregate argument accepts only: {$enumValues} values");

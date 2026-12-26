@@ -42,7 +42,7 @@ trait LeftRight
         $argument = $arguments[static::$leftRightArgumentPositionOffset];
 
         if (is_string($argument) && in_array(strtoupper($argument), self::$leftRightEnum, true)) {
-            $argument = self::$leftRightEnum[$argument];
+            $argument = self::$leftRightEnum[strtolower($argument)];
         } else {
             $enumValues = implode(', ', array_keys(self::$leftRightEnum));
             throw new UnexpectedValueException("Left/Right argument accepts only: {$enumValues} values");

@@ -85,7 +85,7 @@ class HPEXPIREAT_Test extends PredisCommandTestCase
         $redis->hset(...$hashArgs);
 
         // Time should be calculated within a test, in data provider it will be pre-calculated before test execution.
-        $expireArgs[1] = (time() + $expireArgs[1]) * 1000;
+        $expireArgs[1] = (int) (microtime(true) * 1000) + $expireArgs[1] * 1000;
         $this->assertSame($expectedResponse, $redis->hpexpireat(...$expireArgs));
         $this->sleep(2);
         $this->assertSameValues($expectedHash, $redis->hgetall('hashkey'));
@@ -101,14 +101,17 @@ class HPEXPIREAT_Test extends PredisCommandTestCase
 
         $redis->hset('hashkey', 'field1', 'value1', 'field2', 'value2');
 
-        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', (time() + 2) * 1000, ['field1', 'field2']));
-        $this->assertSame([0, 0], $redis->hpexpireat('hashkey', (time() + 2) * 1000, ['field1', 'field2'], 'NX'));
-        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', (time() + 2) * 1000, ['field1', 'field2'], 'XX'));
-        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', (time() + 3) * 1000, ['field1', 'field2'], 'GT'));
-        $this->assertSame([0, 0], $redis->hpexpireat('hashkey', (time() + 1) * 1000, ['field1', 'field2'], 'GT'));
-        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', (time() + 2) * 1000, ['field1', 'field2'], 'LT'));
-        $this->assertSame([0, 0], $redis->hpexpireat('hashkey', (time() + 3) * 1000, ['field1', 'field2'], 'LT'));
-        $this->assertSame([-2, -2], $redis->hpexpireat('wrongkey', (time() + 2) * 1000, ['field1', 'field2']));
+        // Read the clock once: expiries computed from separate reads can end up equal when the second changes.
+        $now = time();
+
+        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', ($now + 20) * 1000, ['field1', 'field2']));
+        $this->assertSame([0, 0], $redis->hpexpireat('hashkey', ($now + 20) * 1000, ['field1', 'field2'], 'NX'));
+        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', ($now + 20) * 1000, ['field1', 'field2'], 'XX'));
+        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', ($now + 30) * 1000, ['field1', 'field2'], 'GT'));
+        $this->assertSame([0, 0], $redis->hpexpireat('hashkey', ($now + 10) * 1000, ['field1', 'field2'], 'GT'));
+        $this->assertSame([1, 1], $redis->hpexpireat('hashkey', ($now + 20) * 1000, ['field1', 'field2'], 'LT'));
+        $this->assertSame([0, 0], $redis->hpexpireat('hashkey', ($now + 30) * 1000, ['field1', 'field2'], 'LT'));
+        $this->assertSame([-2, -2], $redis->hpexpireat('wrongkey', ($now + 20) * 1000, ['field1', 'field2']));
     }
 
     public function hashProvider(): array
