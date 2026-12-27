@@ -19,7 +19,7 @@
 - Fixed invalid connection URIs leaking credentials in the exception message (#1817)
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
-- Fixed `SentinelReplication` pipelines retrying forever against a demoted master after a failover: a `RoleException` or a `READONLY` error now refreshes the Sentinel topology (#1812)
+- Fixed `SentinelReplication` pipelines retrying forever against a demoted master (#1812)
 - Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
 
 ## v3.8.2 (2026-12-18)

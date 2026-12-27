@@ -193,8 +193,7 @@ class Pipeline implements ClientContextInterface
     protected function executePipeline(ConnectionInterface $connection, SplQueue $commands)
     {
         $retry = $connection->getParameters()->retry;
-        // A role mismatch means the Sentinel topology moved under our feet;
-        // catch it here so the failure callback can refresh the topology.
+        // Catch role mismatches so the failure callback can refresh the Sentinel topology.
         $retry->updateCatchableExceptions([RoleException::class]);
         $backupQueue = $this->createDeepCloneQueue($commands);
 
@@ -219,26 +218,15 @@ class Pipeline implements ClientContextInterface
             }
         );
 
-        // When `exceptions` are disabled READONLY errors are returned to the
-        // caller as response objects instead of being thrown, so neither the
-        // retry loop nor the failure callback above ever sees them. Scan the
-        // responses to still refresh the topology when the demoted master
-        // reports itself as read-only.
+        // With exceptions disabled, READONLY errors come back as responses: still refresh the topology.
         if ($connection instanceof SentinelReplication) {
             foreach ($responses as $response) {
                 if ($response instanceof ErrorResponseInterface
                     && strpos($response->getMessage(), 'READONLY') === 0
                 ) {
-                    // The pipeline has already completed and its responses must
-                    // reach the caller, so the best-effort refresh must not
-                    // throw: with no Sentinel reachable, or with the refreshed
-                    // master refusing the connection, the responses would be
-                    // lost behind the exception. The next pipeline re-resolves
-                    // the topology through getConnection() instead.
+                    // Best-effort refresh: keep the completed responses if Sentinel is unreachable.
                     try {
                         $connection->querySentinel();
-                        // Re-pin the pipeline to the refreshed master: this also
-                        // disconnects the socket still open to the demoted one.
                         $connection->switchToMaster();
                     } catch (PredisException $ignored) {
                         // Refresh failed: keep the completed responses.
@@ -390,12 +378,7 @@ class Pipeline implements ClientContextInterface
                             $connection->disconnect();
                         }
                     } finally {
-                        // When the retry loop is exhausted (or retries are
-                        // disabled) the topology must still be refreshed so
-                        // that the next pipeline resolves the master Sentinel
-                        // currently points to. The refresh runs after the
-                        // disconnect, and a failing Sentinel lookup must not
-                        // mask the original pipeline error.
+                        // Refresh the topology even when retries are exhausted; don't mask the original error.
                         if ($connection instanceof SentinelReplication
                             && ($exception instanceof RoleException
                                 || ($exception instanceof ServerException
@@ -509,11 +492,7 @@ class Pipeline implements ClientContextInterface
 
         if ($e instanceof RoleException && $connection instanceof SentinelReplication) {
             $connection->querySentinel();
-            // querySentinel() wipes the server list, which drops the
-            // master pin set by getConnection() before the retry loop;
-            // without re-pinning, read commands of the retried pipeline
-            // would be sent to a replica. Re-resolve the new master and
-            // keep the whole pipeline pinned to it.
+            // querySentinel() drops the master pin, so re-resolve it for the retried pipeline.
             $connection->switchToMaster();
         }
 
