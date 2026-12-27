@@ -87,6 +87,11 @@ class LeftRightTest extends PredisTestCase
                 ['right'],
                 ['RIGHT'],
             ],
+            'with uppercase value' => [
+                0,
+                ['RIGHT'],
+                ['RIGHT'],
+            ],
         ];
     }
 

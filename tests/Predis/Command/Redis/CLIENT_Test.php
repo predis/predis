@@ -146,6 +146,22 @@ BUFFER;
     }
 
     /**
+     * @group disconnected
+     */
+    public function testParseResponseOfClientListKeepsEqualsSignsAndDefaultsMissingValues(): void
+    {
+        $command = $this->getCommand();
+        $command->setArguments(['list']);
+
+        $raw = "id=3 name=a=b lib-name= flags\n";
+        $parsed = [
+            ['id' => '3', 'name' => 'a=b', 'lib-name' => '', 'flags' => null],
+        ];
+
+        $this->assertSame($parsed, $command->parseResponse($raw));
+    }
+
+    /**
      * @group connected
      * @requiresRedisVersion >= 2.4.0
      */
@@ -262,8 +278,11 @@ BUFFER;
 
         $this->assertEquals('OK', $redis->client->setInfo('LIB-NAME', 'lib'));
         $this->assertEquals('OK', $redis->client->setInfo('LIB-VER', '1.0.0'));
-        $this->assertSame('lib', $redis->client->list()[0]['lib-name']);
-        $this->assertSame('1.0.0', $redis->client->list()[0]['lib-ver']);
+
+        [$client] = $redis->client->list(null, $redis->client('ID'));
+
+        $this->assertSame('lib', $client['lib-name']);
+        $this->assertSame('1.0.0', $client['lib-ver']);
     }
 
     /**

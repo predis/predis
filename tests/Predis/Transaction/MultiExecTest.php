@@ -2307,7 +2307,7 @@ class MultiExecTest extends PredisTestCase
         try {
             $redis->transaction(static function (MultiExec $tx) use ($key) {
                 $tx->set($key, 'queued');
-                $tx->executeCommand(new RawCommand('SET', [$key]));
+                $tx->executeCommand(new RawCommand('NOSUCHCMD', [$key]));
             });
             $this->fail('Expected the transaction to abort.');
         } catch (AbortedMultiExecException $exception) {
@@ -2459,6 +2459,7 @@ class MultiExecTest extends PredisTestCase
     /**
      * @group connected
      * @group cluster
+     * @group relay-incompatible
      * @dataProvider connectionPersistence
      * @requiresRedisVersion >= 3.0.0
      */
@@ -3331,7 +3332,7 @@ class MultiExecTest extends PredisTestCase
                     return true;
 
                 case 'ECHO':
-                    @[$trigger] = $command->getArguments();
+                    $trigger = $command->getArguments()[0] ?? '';
                     if (strpos($trigger, 'ERR ') === 0) {
                         throw new Response\ServerException($trigger);
                     }

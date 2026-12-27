@@ -51,6 +51,10 @@ class BitByteTest extends PredisTestCase
                 ['bit'],
                 ['BIT'],
             ],
+            'with uppercase enum value' => [
+                ['BIT'],
+                ['BIT'],
+            ],
             'with incorrect enum value' => [
                 ['value'],
                 ['value'],

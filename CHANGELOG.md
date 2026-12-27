@@ -3,18 +3,29 @@
 ## Unreleased
 ### Added
 - Added support for OpenTelemetry metrics export (#1785)
+- Added 44 commands and 89 module commands to `ClusterStrategy` (#1235, #1822)
+
+### Changed
+- Handle warnings from opening connections and TLS handshakes with a local error handler (#1770)
+- Added `@no-named-arguments` annotation to `ClientInterface` and `ClientContextInterface` (#1825)
 
 ### Fixed
-- Fixed `user` and `pass` query parameters of `redis://` and `rediss://` URIs overriding the credentials in the URI, being decoded twice and failing on array values (#1817)
-- Fixed the exception for an invalid connection URI including its credentials in the message (#1817)
-- Fixed atomic pipelines running their commands outside of the transaction when retried after a connection error (#1811)
-- Fixed retried pipelines on cluster and replication connections reading stale responses left on other nodes (#1811)
+- Fixed `HSCAN` mistaking `NOVALUES` in a key or `MATCH` pattern for an option and ignoring lowercase `novalues`
+- Fixed various `ClientInterface` and `ClientContextInterface` annotations (#1824)
+- Fixed `CLIENT LIST` values containing `=` being cut off at the first `=` (#1770)
+- Fixed a fractional `read_write_timeout` raising a deprecation on PHP 8.1+ (#1770)
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` endlessly, and retrying `-READONLY` on the same node (#1810)
+- Fixed `user` and `pass` URI query parameters overriding the URI's credentials (#1817)
+- Fixed invalid connection URIs leaking credentials in the exception message (#1817)
+- Fixed retried atomic pipelines running commands outside the transaction (#1811)
+- Fixed retried cluster and replication pipelines reading stale responses (#1811)
 - Fixed `SentinelReplication` pipelines retrying forever against a demoted master after a failover: a `RoleException` or a `READONLY` error now refreshes the Sentinel topology (#1812)
+- Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
 
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)
-- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259)
+- Changed `RedisCluster` to reuse the connection parameters when connecting to nodes from the slot map or redirections (#1259, GHSA-694h-p8j6-pw4j)
 
 ### Fixed
 - Handle sharded Pub/Sub messages in the consumer and dispatcher (#1803)
@@ -25,8 +36,8 @@
 - Fixed percent-encoded credentials in `redis://` and `rediss://` connection URIs not being decoded (#1800)
 
 ### Security
-- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808)
-- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809)
+- Prevent string values of the `prefix`, `connections`, `commands` and `crc16` options being called as functions (#1808, GHSA-wq5p-q267-q2qv)
+- Fixed nodes found by replication autodiscovery ignoring the scheme, TLS options and credentials (#1809, GHSA-694h-p8j6-pw4j)
 
 ## v3.8.1 (2026-12-13)
 ### Added
@@ -100,7 +111,7 @@
 - Fixed `ConnectionErrorProof` pipeline returning too few responses or throwing `ValueError` (#1739)
 
 ### Security
-- Fixed aborted cluster transactions leaving node connections in `MULTI` (#1735)
+- Fixed aborted cluster transactions leaving node connections in `MULTI` (#1735, GHSA-9gpg-4h23-3w4q)
 
 ## v3.6.1 (2026-09-17)
 ### Fixed
@@ -206,7 +217,7 @@
 
 ### Changed
 - Improved compatiblity with Relay (#1597)
-- Refactor pipeline data writing depends on connection type (#1586)
+- Refactor pipeline data writing depends on connection type (#1586, GHSA-w6f5-v2h6-g786, CVE-2026-84372)
 
 ## v3.2.0 (2025-08-05)
 ### Added

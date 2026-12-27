@@ -36,6 +36,10 @@ jobs:
           - '7.4'
           - '8.2'
           - '8.12'
+        include:
+          - php: '8.6'
+            redis: '8.12'
+            coverage: true
 
     steps:
 
@@ -132,7 +136,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: relay-nightly
-          coverage: ${{ (matrix.php == '8.4' && matrix.redis == '8.0') && 'xdebug' || 'none' }}
+          coverage: ${{ matrix.coverage && 'xdebug' || 'none' }}
 
       - name: Install Composer dependencies
         uses: ramsey/composer-install@v4
@@ -163,82 +167,82 @@ jobs:
         run: vendor/bin/phpunit -c phpunit.relay.xml --group otel
 
       - name: Run tests
-        if: ${{ matrix.php != '8.4' || matrix.redis != '8.0' }}
+        if: ${{ !matrix.coverage }}
         run: vendor/bin/phpunit
 
       - name: Run tests with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: vendor/bin/phpunit --coverage-php build/cov/coverage-predis.cov --coverage-filter ./src
 
       - name: Run tests using Relay
-        if: ${{ matrix.php != '8.4' && matrix.redis >= '8.0' }}
+        if: ${{ !matrix.coverage && matrix.redis >= '8.0' }}
         run: vendor/bin/phpunit -c phpunit.relay.xml
 
       - name: Run tests using Relay with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: vendor/bin/phpunit -c phpunit.relay.xml --coverage-php build/cov/coverage-relay.cov --coverage-filter ./src
 
       - name: Run tests against unprotected Redis
-        if: ${{ (matrix.php != '8.4' || matrix.redis != '8.0') &&  matrix.redis > '4.0'}}
+        if: ${{ !matrix.coverage &&  matrix.redis > '4.0'}}
         run: vendor/bin/phpunit --group unprotected
 
       - name: Run tests against unprotected Redis with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: vendor/bin/phpunit --group unprotected --coverage-php build/cov/coverage-unprotected.cov --coverage-filter ./src
 
       - name: Run sentinel tests
-        if: ${{ (matrix.php != '8.4' || matrix.redis != '8.0') &&  matrix.redis > '4.0'}}
+        if: ${{ !matrix.coverage &&  matrix.redis > '4.0'}}
         run: vendor/bin/phpunit --group sentinel
 
       - name: Run sentinel tests with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: vendor/bin/phpunit --group sentinel --coverage-php build/cov/coverage-sentinel.cov --coverage-filter ./src
 
       - name: Run stack tests
-        if: ${{ (matrix.php != '8.4' || matrix.redis != '8.0') && matrix.redis >= '7.2' }}
+        if: ${{ !matrix.coverage && matrix.redis >= '7.2' }}
         run: vendor/bin/phpunit --group realm-stack
 
       - name: Run stack tests with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: vendor/bin/phpunit --group realm-stack --coverage-php build/cov/coverage-stack.cov --coverage-filter ./src
 
       - name: Run stack tests using Relay
-        if: ${{ (matrix.php != '8.4' || matrix.redis != '8.0') && matrix.redis >= '7.2' }}
+        if: ${{ !matrix.coverage && matrix.redis >= '7.2' }}
         run: vendor/bin/phpunit --group realm-stack -c phpunit.relay.xml
 
       - name: Run stack tests using Relay with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: vendor/bin/phpunit --group realm-stack -c phpunit.relay.xml --coverage-php build/cov/coverage-stack-relay.cov --coverage-filter ./src
 
       - name: Run tests against cluster
-        if: ${{ (matrix.php != '8.4' || matrix.redis != '8.0') && steps.cluster_infra.conclusion == 'success' }}
+        if: ${{ !matrix.coverage && steps.cluster_infra.conclusion == 'success' }}
         run: |
           vendor/bin/phpunit --group cluster
 
       - name: Run tests against cluster with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' && steps.cluster_infra.conclusion == 'success' }}
+        if: ${{ matrix.coverage && steps.cluster_infra.conclusion == 'success' }}
         run: |
           vendor/bin/phpunit --group cluster --coverage-php build/cov/coverage-cluster.cov --coverage-filter ./src
 
       - name: Run tests against cluster using Relay
-        if: ${{ matrix.php != '8.4' && matrix.redis == '8.0' }}
+        if: ${{ !matrix.coverage && matrix.redis >= '8.0' && steps.cluster_infra.conclusion == 'success' }}
         run: |
           sleep 5
           vendor/bin/phpunit -c phpunit.relay.xml --group cluster
 
       - name: Run tests against cluster using Relay with coverage
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: |
           sleep 5
           vendor/bin/phpunit -c phpunit.relay.xml --group cluster --coverage-php build/cov/coverage-cluster-relay.cov --coverage-filter ./src
 
       - name: Merge coverage reports
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         run: php vendor/bin/phpcov merge --clover build/logs/clover.xml build/cov
 
       - name: Send coverage to Coveralls
         uses: coverallsapp/github-action@v2
-        if: ${{ matrix.php == '8.4' && matrix.redis == '8.0' }}
+        if: ${{ matrix.coverage }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           parallel: true
