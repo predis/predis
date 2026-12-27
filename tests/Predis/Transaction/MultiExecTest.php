@@ -2307,7 +2307,6 @@ class MultiExecTest extends PredisTestCase
         try {
             $redis->transaction(static function (MultiExec $tx) use ($key) {
                 $tx->set($key, 'queued');
-                // Relay checks the number of arguments itself, so only an unknown command reaches the server
                 $tx->executeCommand(new RawCommand('NOSUCHCMD', [$key]));
             });
             $this->fail('Expected the transaction to abort.');

@@ -37,7 +37,6 @@ jobs:
           - '8.2'
           - '8.12'
         include:
-          # The job that measures coverage. If its versions leave the lists above, it runs as an extra job.
           - php: '8.6'
             redis: '8.12'
             coverage: true
