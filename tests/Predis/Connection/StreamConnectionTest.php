@@ -17,6 +17,7 @@ use Predis\Client;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Connection\Resource\Stream;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Consumer\Push\PushResponse;
 use Predis\Observability\MetricsConfig;
@@ -661,12 +662,78 @@ class StreamConnectionTest extends PredisConnectionTestCase
     }
 
     /**
+     * @dataProvider pushFrameBeforeReplyProvider
+     * @group disconnected
+     */
+    public function testReadResponseSkipsPushFramesThatAreNotTheReply(RawCommand $command, array $lines, $expectedResponse): void
+    {
+        $parameters = new Parameters(['protocol' => 3]);
+
+        $this->mockStreamFactory
+            ->expects($this->once())
+            ->method('createStream')
+            ->with($parameters)
+            ->willReturn($this->mockStream);
+
+        $this->mockStream
+            ->expects($this->exactly(count($lines)))
+            ->method('read')
+            ->with(-1)
+            ->willReturnOnConsecutiveCalls(...$lines);
+
+        $connection = new StreamConnection($parameters, $this->mockStreamFactory);
+
+        $this->assertEquals($expectedResponse, $connection->readResponse($command));
+    }
+
+    public function pushFrameBeforeReplyProvider(): array
+    {
+        return [
+            'invalidations before a reply' => [
+                new RawCommand('GET', ['key']),
+                [">2\r\n", "+invalidate\r\n", "*1\r\n", "+key\r\n", ">2\r\n", "+invalidate\r\n", "*1\r\n", "+other\r\n", "+value\r\n"],
+                'value',
+            ],
+            'message before a subscribe confirmation' => [
+                new RawCommand('SUBSCRIBE', ['channel']),
+                [">3\r\n", "+message\r\n", "+channel\r\n", "+payload\r\n", ">3\r\n", "+subscribe\r\n", "+channel\r\n", ":1\r\n"],
+                new PushResponse(['subscribe', 'channel', 1]),
+            ],
+        ];
+    }
+
+    /**
      * @group disconnected
      */
     public function testHasDataToRead(): void
     {
-        $parameters = new Parameters();
+        [$local, $remote] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
 
+        $this->mockStreamFactory
+            ->expects($this->once())
+            ->method('createStream')
+            ->withAnyParameters()
+            ->willReturn(new Stream($local));
+
+        $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
+
+        $this->assertFalse($connection->hasDataToRead());
+        $this->assertFalse($connection->isConnected());
+
+        $connection->connect();
+        $this->assertFalse($connection->hasDataToRead());
+
+        fwrite($remote, "+OK\r\n");
+        $this->assertTrue($connection->hasDataToRead());
+
+        fclose($remote);
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testHasDataToReadChecksEofOfOtherStreams(): void
+    {
         $this->mockStreamFactory
             ->expects($this->once())
             ->method('createStream')
@@ -678,7 +745,9 @@ class StreamConnectionTest extends PredisConnectionTestCase
             ->method('eof')
             ->willReturn(false);
 
-        $connection = new StreamConnection($parameters, $this->mockStreamFactory);
+        $connection = new StreamConnection(new Parameters(), $this->mockStreamFactory);
+        $connection->connect();
+
         $this->assertTrue($connection->hasDataToRead());
     }
 

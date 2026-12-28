@@ -1400,6 +1400,28 @@ class ClientTest extends PredisTestCase
 
     /**
      * @group connected
+     * @group relay-incompatible
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testPushFrameBeforeReplyIsNotTakenAsTheReplyResp3(): void
+    {
+        $client = $this->createClient(['protocol' => 3]);
+        $other = $this->createClient(['protocol' => 3], null, false);
+
+        $client->set('key:1', 'a');
+        $client->set('key:2', 'b');
+        $client->executeRaw(['CLIENT', 'TRACKING', 'ON']);
+        $client->get('key:1');
+
+        $other->set('key:1', 'c');
+
+        $this->assertSame('b', $client->get('key:2'));
+        $this->assertSame('c', $client->get('key:1'));
+        $this->assertSame('b', $client->get('key:2'));
+    }
+
+    /**
+     * @group connected
      * @requiresRedisVersion >= 5.0.0
      */
     public function testClientsCreateDifferentPersistentConnections(): void
@@ -1457,6 +1479,45 @@ class ClientTest extends PredisTestCase
         $this->assertSame('baz', $client2->get('{shard2}foo'));
         $client1->disconnect();
         $client2->disconnect();
+    }
+
+    /**
+     * @group connected
+     * @group cluster
+     * @group relay-incompatible
+     * @dataProvider shardedChannelProvider
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testShardedPubSubLoopReadsFromTheNodeWithData(string $channel): void
+    {
+        $options = ['cluster' => 'redis', 'parameters' => ['read_write_timeout' => 2]];
+        $client = new Client($this->getDefaultParametersArray(), $options);
+        $publisher = new Client($this->getDefaultParametersArray(), $options);
+
+        foreach ($client->getConnection() as $node) {
+            $node->connect();
+        }
+
+        $pubsub = $client->pubSubLoop(['ssubscribe' => $channel]);
+
+        $pubsub->rewind();
+        $this->assertSame('ssubscribe', $pubsub->current()->kind);
+
+        $publisher->spublish($channel, 'hello');
+
+        $pubsub->next();
+        $message = $pubsub->current();
+        $this->assertSame('smessage', $message->kind);
+        $this->assertSame('hello', $message->payload);
+    }
+
+    public function shardedChannelProvider(): array
+    {
+        return [
+            'slot 3300' => ['chan:{b}'],
+            'slot 7365' => ['chan:{c}'],
+            'slot 15495' => ['chan:{a}'],
+        ];
     }
 
     /**

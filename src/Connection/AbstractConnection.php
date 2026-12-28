@@ -17,6 +17,7 @@ use Predis\Command\CommandInterface;
 use Predis\Command\RawCommand;
 use Predis\CommunicationException;
 use Predis\Connection\Resource\Exception\StreamInitException;
+use Predis\Consumer\Push\PushResponseInterface;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Protocol\Parser\ParserStrategyResolver;
 use Predis\Protocol\Parser\Strategy\ParserStrategyInterface;
@@ -219,10 +220,21 @@ abstract class AbstractConnection implements NodeConnectionInterface
 
     /**
      * {@inheritdoc}
+     *
+     * Skips RESP3 push frames that arrive before the reply, e.g. client-side
+     * caching invalidations. Only the (un)subscribe commands are answered with
+     * a push frame, which has the type of the command.
      */
     public function readResponse(CommandInterface $command)
     {
-        return $this->read();
+        do {
+            $response = $this->read();
+        } while (
+            $response instanceof PushResponseInterface
+            && $response->getDataType() !== strtolower($command->getId())
+        );
+
+        return $response;
     }
 
     /**
