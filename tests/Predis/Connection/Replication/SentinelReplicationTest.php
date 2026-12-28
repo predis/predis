@@ -1365,6 +1365,56 @@ class SentinelReplicationTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testGetConnectionByCommandAsksSentinelForNewMasterAfterNodeRoleMismatch(): void
+    {
+        $sentinel1 = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');
+        $sentinel1
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('SENTINEL', ['get-master-addr-by-name', 'svc']))
+            ->willReturn(['127.0.0.1', '6382']);
+
+        $demoted = $this->getMockConnection('tcp://127.0.0.1:6381?role=master');
+        $demoted
+            ->method('isConnected')
+            ->willReturn(false);
+        $demoted
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('ROLE'))
+            ->willReturn(['slave', '127.0.0.1', 6382, 'connected', 3167038]);
+        $demoted
+            ->expects($this->once())
+            ->method('disconnect');
+
+        $promoted = $this->getMockConnection('tcp://127.0.0.1:6382?role=master');
+        $promoted
+            ->method('isConnected')
+            ->willReturn(true);
+
+        /** @var Connection\FactoryInterface|MockObject */
+        $factory = $this->getMockBuilder(Connection\FactoryInterface::class)->getMock();
+        $factory
+            ->expects($this->once())
+            ->method('create')
+            ->willReturn($promoted);
+
+        $replication = $this->getReplicationConnection('svc', [$sentinel1], $factory);
+        $replication->add($demoted);
+
+        try {
+            $replication->getConnectionByCommand(Command\RawCommand::create('del', 'key'));
+            $this->fail('Expected a role mismatch.');
+        } catch (Replication\RoleException $exception) {
+            $this->assertSame($demoted, $exception->getConnection());
+        }
+
+        $this->assertSame($promoted, $replication->getConnectionByCommand(Command\RawCommand::create('del', 'key')));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testGetConnectionByCommandReturnsMasterForReadOnlyOperationsOnUnavailableSlaves(): void
     {
         $sentinel1 = $this->getMockSentinelConnection('tcp://127.0.0.1:5381?role=sentinel');

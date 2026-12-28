@@ -26,6 +26,7 @@ use Predis\Connection\Replication\ReplicationInterface;
 use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Observability\ObservabilityInstance;
 use Predis\Observability\OTelConfig;
+use Predis\Replication\RoleException;
 use Predis\Response\ErrorInterface as ErrorResponseInterface;
 use Predis\Response\ResponseInterface;
 use Predis\Response\ServerException;
@@ -192,6 +193,10 @@ class Pipeline implements ClientContextInterface
         $retry = $connection->getParameters()->retry;
         $backupQueue = $this->createDeepCloneQueue($commands);
 
+        if ($connection instanceof ReplicationInterface) {
+            $retry->updateCatchableExceptions([RoleException::class]);
+        }
+
         return $retry->callWithRetry(
             function () use ($connection, &$commands) {
                 return $this->executePipelineInternal($connection, $commands);
@@ -254,6 +259,15 @@ class Pipeline implements ClientContextInterface
                 $this->exception($connection, $response);
             } else {
                 $responses[] = $response;
+            }
+        }
+
+        if ($connection instanceof ReplicationInterface) {
+            foreach ($responses as $response) {
+                if ($response instanceof ErrorResponseInterface && $response->getErrorType() === 'READONLY') {
+                    $connection->disconnect();
+                    break;
+                }
             }
         }
 
@@ -455,6 +469,10 @@ class Pipeline implements ClientContextInterface
         if ($e instanceof ConnectionException && $nodeConnection = $e->getConnection()) {
             $nodeConnection->disconnect();
             $connection->remove($nodeConnection);
+        }
+
+        if ($e instanceof RoleException && $connection instanceof ReplicationInterface) {
+            $connection->switchToMaster();
         }
 
         if (
