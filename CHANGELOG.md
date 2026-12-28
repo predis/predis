@@ -19,6 +19,7 @@
 - Fixed invalid connection URIs leaking credentials in the exception message (#1817)
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
+- Fixed `RedisCluster` reading from the first node instead of the one with data, e.g. in sharded Pub/Sub consumers (#1828)
 - Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
 - Fixed `SentinelReplication` pipelines failing on the demoted master after a failover (#1834)
 - Fixed `ZMPOP` and `BZMPOP` rejecting uppercase `MIN`/`MAX` modifiers
