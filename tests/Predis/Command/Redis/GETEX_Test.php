@@ -157,6 +157,14 @@ class GETEX_Test extends PredisCommandTestCase
                 ['key', 'persist'],
                 ['key', 'PERSIST'],
             ],
+            'with EX modifier in uppercase' => [
+                ['key', 'EX', 1],
+                ['key', 'EX', 1],
+            ],
+            'with PERSIST modifier in uppercase' => [
+                ['key', 'PERSIST'],
+                ['key', 'PERSIST'],
+            ],
         ];
     }
 
@@ -191,6 +199,11 @@ class GETEX_Test extends PredisCommandTestCase
             'with expiration - PERSIST modifier' => [
                 ['key', 'value'],
                 ['key', 'persist'],
+                'value',
+            ],
+            'with expiration - uppercase EX modifier' => [
+                ['key', 'value'],
+                ['key', 'EX', 10],
                 'value',
             ],
         ];
