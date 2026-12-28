@@ -58,7 +58,7 @@ use Traversable;
  */
 class Client implements ClientInterface, IteratorAggregate
 {
-    public const VERSION = '3.9.0';
+    public const VERSION = '3.9.1-dev';
 
     /** @var OptionsInterface */
     private $options;
