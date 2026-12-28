@@ -618,7 +618,15 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
             // When we do not have any available slave in the pool we can expect
             // read-only operations to hit the master server.
             $expectedRole = $this->strategy->isReadOperation($command) && $this->slaves ? 'slave' : 'master';
-            $this->assertConnectionRole($connection, $expectedRole);
+
+            try {
+                $this->assertConnectionRole($connection, $expectedRole);
+            } catch (RoleException $exception) {
+                $connection->disconnect();
+                $this->wipeServerList();
+
+                throw $exception;
+            }
         }
 
         return $connection;

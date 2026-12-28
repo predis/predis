@@ -29,6 +29,7 @@ use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Connection\StreamConnection;
 use Predis\Replication\ReplicationStrategy;
+use Predis\Replication\RoleException;
 use Predis\Response;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
@@ -366,6 +367,71 @@ class PipelineTest extends PredisTestCase
         $pipeline->ping();
 
         $this->assertSame([$pong, $pong, $pong], $pipeline->execute());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testRetrySwitchesReplicationToMasterAfterRoleMismatch(): void
+    {
+        $pong = new Response\Status('PONG');
+
+        $nodeConnection = $this->getMockBuilder('Predis\Connection\NodeConnectionInterface')->getMock();
+        $nodeConnection
+            ->method('readResponse')
+            ->willReturn($pong);
+
+        $connection = $this->getMockBuilder('Predis\Connection\Replication\ReplicationInterface')->getMock();
+        $connection
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2, 'retry' => new Retry(new NoBackoff(), 1)]));
+        $connection
+            ->expects($this->exactly(2))
+            ->method('switchToMaster');
+        $connection
+            ->expects($this->exactly(3))
+            ->method('getConnectionByCommand')
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new RoleException($nodeConnection, 'Expected master but got slave')),
+                $nodeConnection,
+                $nodeConnection
+            );
+
+        $pipeline = new Pipeline(new Client($connection));
+
+        $this->assertSame([$pong], $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->ping();
+        }));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testDisconnectsReplicationAfterReadOnlyResponse(): void
+    {
+        $readOnly = new Response\Error("READONLY You can't write against a read only replica.");
+
+        $nodeConnection = $this->getMockBuilder('Predis\Connection\NodeConnectionInterface')->getMock();
+        $nodeConnection
+            ->method('readResponse')
+            ->willReturn($readOnly);
+
+        $connection = $this->getMockBuilder('Predis\Connection\Replication\ReplicationInterface')->getMock();
+        $connection
+            ->method('getParameters')
+            ->willReturn(new Parameters(['protocol' => 2]));
+        $connection
+            ->method('getConnectionByCommand')
+            ->willReturn($nodeConnection);
+        $connection
+            ->expects($this->once())
+            ->method('disconnect');
+
+        $pipeline = new Pipeline(new Client($connection, ['exceptions' => false]));
+
+        $this->assertSame([$readOnly], $pipeline->execute(static function (Pipeline $pipe) {
+            $pipe->set('key', 'value');
+        }));
     }
 
     /**
