@@ -68,6 +68,16 @@ class MinMaxModifierTest extends PredisTestCase
                 ['max'],
                 ['MAX'],
             ],
+            'with uppercase modifier' => [
+                0,
+                ['MAX'],
+                ['MAX'],
+            ],
+            'with mixed-case modifier' => [
+                0,
+                ['Min'],
+                ['MIN'],
+            ],
             'without modifier' => [
                 2,
                 ['argument1', 'argument2'],

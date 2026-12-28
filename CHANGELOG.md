@@ -20,6 +20,7 @@
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
 - Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
+- Fixed `ZMPOP` and `BZMPOP` rejecting uppercase `MIN`/`MAX` modifiers
 - Fixed `StreamConnection::hasDataToRead()` to check for readable or buffered stream data without connecting disconnected streams (#1799)
 
 ## v3.8.2 (2026-12-18)
