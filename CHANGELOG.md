@@ -25,6 +25,9 @@
 - Fixed `SentinelReplication` pipelines failing on the demoted master after a failover (#1834)
 - Fixed `ZMPOP` and `BZMPOP` rejecting uppercase `MIN`/`MAX` modifiers
 
+### Security
+- Fixed persistent connections reusing unread replies and session state left behind by interrupted requests; ACL users need the `ECHO` permission for their sockets to be reused (GHSA-76pm-m236-89rf)
+
 ## v3.8.2 (2026-12-18)
 ### Changed
 - Added native types to private methods in the connection and cluster layer (#1794)

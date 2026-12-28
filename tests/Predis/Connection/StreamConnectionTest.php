@@ -1215,4 +1215,122 @@ class StreamConnectionTest extends PredisConnectionTestCase
         $this->assertInstanceOf(RawCommand::class, $initCommands[0]);
         $this->assertSame('HELLO', $initCommands[0]->getId());
     }
+
+    /**
+     * @group disconnected
+     * @dataProvider dirtyPersistentStreamProvider
+     */
+    public function testReplacesDirtyPersistentStream(bool $eof, int $unreadBytes, array $replies): void
+    {
+        $select = new RawCommand('SELECT', [2]);
+        $freshStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+
+        $this->mockStreamFactory
+            ->expects($this->exactly(2))
+            ->method('createStream')
+            ->willReturnOnConsecutiveCalls($this->mockStream, $freshStream);
+
+        $this->mockStream->method('eof')->willReturn($eof);
+        $this->mockStream->method('getMetadata')->with('unread_bytes')->willReturn($unreadBytes);
+        $this->mockStream->expects($this->exactly($replies ? 1 : 0))->method('write')->willReturnCallback('strlen');
+        $this->mockStream
+            ->expects($this->exactly(count($replies)))
+            ->method('read')
+            ->willReturnOnConsecutiveCalls(...$replies);
+        $this->mockStream->expects($this->once())->method('close');
+
+        $freshStream
+            ->expects($this->once())
+            ->method('write')
+            ->with($select->serializeCommand())
+            ->willReturnCallback('strlen');
+        $freshStream->expects($this->once())->method('read')->willReturn("+OK\r\n");
+        $freshStream->expects($this->never())->method('close');
+
+        $connection = new StreamConnection(
+            new Parameters(['persistent' => true, 'protocol' => 3]),
+            $this->mockStreamFactory
+        );
+        $connection->addConnectCommand($select);
+        $connection->connect();
+
+        $this->assertSame($freshStream, $connection->getResource());
+    }
+
+    public function dirtyPersistentStreamProvider(): array
+    {
+        return [
+            'closed by the server' => [true, 0, []],
+            'buffered bytes' => [false, 42, []],
+            'unread reply' => [false, 0, ["+stale\r\n", "+RESET\r\n", "+OK\r\n"]],
+            'rest of a partially read reply' => [false, 0, ["garbage\r\n"]],
+            'reply that is not a valid PHP array' => [false, 0, ["%1\r\n", "*0\r\n", "+value\r\n"]],
+        ];
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testPersistentFalseStringIsNotPersistent(): void
+    {
+        $this->mockStreamFactory->expects($this->once())->method('createStream')->willReturn($this->mockStream);
+        $this->mockStream->expects($this->never())->method('write');
+        $this->mockStream->expects($this->once())->method('close');
+
+        $connection = new StreamConnection(new Parameters(['persistent' => 'false']), $this->mockStreamFactory);
+        $connection->connect();
+        unset($connection);
+    }
+
+    /**
+     * @group connected
+     * @dataProvider persistentSessionProvider
+     * @requiresRedisVersion >= 6.2.0
+     */
+    public function testPersistentConnectionStartsClean(int $protocol, array $leftover, bool $isReused): void
+    {
+        $parameters = $this->getParameters([
+            'persistent' => true,
+            'protocol' => $protocol,
+            'conn_uid' => bin2hex(random_bytes(8)),
+        ]);
+
+        $interrupted = new Client($parameters);
+        $id = $interrupted->client('ID');
+
+        foreach ($leftover as $command) {
+            $interrupted->getConnection()->writeRequest(RawCommand::create(...$command));
+
+            // Session commands are answered, any other reply is left unread.
+            if ($command[0] !== 'ECHO') {
+                $interrupted->getConnection()->read();
+            }
+        }
+
+        $client = new Client($parameters);
+
+        try {
+            $this->assertSame($isReused, $id === $client->client('ID'));
+
+            $publisher = new Client($this->getParameters());
+            $this->assertSame(0, $publisher->publish('channel', 'message'));
+            $this->assertSame('expected', $client->echo('expected'));
+        } finally {
+            $client->disconnect();
+        }
+    }
+
+    public function persistentSessionProvider(): array
+    {
+        return [
+            'clean (RESP2)' => [2, [], true],
+            'clean (RESP3)' => [3, [], true],
+            'unread reply (RESP2)' => [2, [['ECHO', 'stale']], false],
+            'unread reply (RESP3)' => [3, [['ECHO', 'stale']], false],
+            'open MULTI (RESP2)' => [2, [['MULTI']], true],
+            'open MULTI (RESP3)' => [3, [['MULTI']], true],
+            'Pub/Sub (RESP2)' => [2, [['SUBSCRIBE', 'channel']], true],
+            'Pub/Sub (RESP3)' => [3, [['SUBSCRIBE', 'channel']], true],
+        ];
+    }
 }
