@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## v3.9.0 (2026-12-28)
 ### Added
 - Added OpenTelemetry metrics, with custom attributes per client (#1774)
