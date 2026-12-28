@@ -185,6 +185,10 @@ class ZMPOP_Test extends PredisCommandTestCase
                 [['key1', 'key2', 'key3'], 'max', 1],
                 [3, 'key1', 'key2', 'key3', 'MAX', 'COUNT', 1],
             ],
+            'with uppercase modifier' => [
+                [['key1'], 'MAX', 1],
+                [1, 'key1', 'MAX', 'COUNT', 1],
+            ],
         ];
     }
 

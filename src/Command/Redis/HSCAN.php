@@ -20,11 +20,6 @@ use Predis\Command\PrefixableCommand as RedisCommand;
 class HSCAN extends RedisCommand
 {
     /**
-     * @var array
-     */
-    private $arguments;
-
-    /**
      * {@inheritdoc}
      */
     public function getId()
@@ -42,7 +37,6 @@ class HSCAN extends RedisCommand
             $arguments = array_merge($arguments, $options);
         }
 
-        $this->arguments = $arguments;
         parent::setArguments($arguments);
     }
 
@@ -80,18 +74,26 @@ class HSCAN extends RedisCommand
      */
     public function parseResponse($data)
     {
-        if (!in_array('NOVALUES', $this->arguments, true)) {
-            if (is_array($data)) {
-                $fields = $data[1];
-                $result = [];
+        if (!is_array($data)) {
+            return $data;
+        }
 
-                for ($i = 0; $i < count($fields); ++$i) {
-                    $result[$fields[$i]] = $fields[++$i];
-                }
-
-                $data[1] = $result;
+        // After the key and cursor, MATCH and COUNT each consume one value.
+        $arguments = $this->getArguments();
+        for ($i = 2; $i < count($arguments); $i += 2) {
+            if (strcasecmp($arguments[$i], 'NOVALUES') === 0) {
+                return $data;
             }
         }
+
+        $fields = $data[1];
+        $result = [];
+
+        for ($i = 0; $i < count($fields); ++$i) {
+            $result[$fields[$i]] = $fields[++$i];
+        }
+
+        $data[1] = $result;
 
         return $data;
     }
