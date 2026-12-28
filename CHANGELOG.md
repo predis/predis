@@ -19,8 +19,12 @@
 - Fixed invalid connection URIs leaking credentials in the exception message (#1817)
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
-- Fixed uppercase `GETEX` modifiers throwing an error
+- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command (#1827)
+- Fixed `RedisCluster` reading from the first node instead of the one with data, e.g. in sharded Pub/Sub consumers (#1828)
+- Fixed uppercase `GETEX` modifiers throwing an error (#1836)
 - Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
+- Fixed `SentinelReplication` pipelines failing on the demoted master after a failover (#1834)
+- Fixed `ZMPOP` and `BZMPOP` rejecting uppercase `MIN`/`MAX` modifiers
 
 ## v3.8.2 (2026-12-18)
 ### Changed
