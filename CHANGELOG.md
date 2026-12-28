@@ -19,6 +19,7 @@
 - Fixed invalid connection URIs leaking credentials in the exception message (#1817)
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
+- Fixed uppercase `GETEX` modifiers throwing an error
 - Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
 
 ## v3.8.2 (2026-12-18)
