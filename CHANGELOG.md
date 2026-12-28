@@ -10,6 +10,7 @@
 - Added `@no-named-arguments` annotation to `ClientInterface` and `ClientContextInterface` (#1825)
 
 ### Fixed
+- Fixed `HSCAN` mistaking `NOVALUES` in a key or `MATCH` pattern for an option and ignoring lowercase `novalues`
 - Fixed various `ClientInterface` and `ClientContextInterface` annotations (#1824)
 - Fixed `CLIENT LIST` values containing `=` being cut off at the first `=` (#1770)
 - Fixed a fractional `read_write_timeout` raising a deprecation on PHP 8.1+ (#1770)
@@ -19,6 +20,8 @@
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
 - Fixed `RedisCluster` reading from the first node instead of the one with data, e.g. in sharded Pub/Sub consumers (#1828)
+- Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
+- Fixed `ZMPOP` and `BZMPOP` rejecting uppercase `MIN`/`MAX` modifiers
 
 ## v3.8.2 (2026-12-18)
 ### Changed

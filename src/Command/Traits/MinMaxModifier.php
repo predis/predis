@@ -36,10 +36,10 @@ trait MinMaxModifier
             return;
         }
 
-        if (!is_string($arguments[$offset]) || !array_key_exists($arguments[$offset], $this->modifierEnum)) {
+        if (!is_string($arguments[$offset]) || !array_key_exists(strtolower($arguments[$offset]), $this->modifierEnum)) {
             throw new UnexpectedValueException('Wrong type of modifier given');
         }
 
-        $arguments[$offset] = $this->modifierEnum[$arguments[$offset]];
+        $arguments[$offset] = $this->modifierEnum[strtolower($arguments[$offset])];
     }
 }
