@@ -3,13 +3,13 @@
 ## v3.9.0 (2026-12-28)
 ### Added
 - Added OpenTelemetry metrics, with custom attributes per client (#1774)
-- Added 44 commands and 89 module commands to `ClusterStrategy` (#1235, #1822)
 
 ### Changed
 - Handle warnings from opening connections and TLS handshakes with a local error handler (#1770)
 - Added `@no-named-arguments` to `ClientInterface` and `ClientContextInterface` (#1825)
 
 ### Fixed
+- Fixed 44 commands and 89 module commands throwing "Cannot use … with redis-cluster" (#1235, #1822)
 - Fixed `HSCAN` treating `NOVALUES` in a key or pattern as an option, and ignoring lowercase `novalues` (#1829)
 - Fixed various `ClientInterface` and `ClientContextInterface` annotations (#1824)
 - Fixed `CLIENT LIST` values containing `=` being cut off (#1770)
