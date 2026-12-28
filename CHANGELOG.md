@@ -1,30 +1,28 @@
 # Changelog
 
-## Unreleased
+## v3.9.0 (2026-12-28)
 ### Added
-- Added support for OpenTelemetry metrics export (#1785)
-- Added 44 commands and 89 module commands to `ClusterStrategy` (#1235, #1822)
+- Added OpenTelemetry metrics, with custom attributes per client (#1774)
 
 ### Changed
 - Handle warnings from opening connections and TLS handshakes with a local error handler (#1770)
-- Added `@no-named-arguments` annotation to `ClientInterface` and `ClientContextInterface` (#1825)
+- Added `@no-named-arguments` to `ClientInterface` and `ClientContextInterface` (#1825)
 
 ### Fixed
-- Fixed `HSCAN` mistaking `NOVALUES` in a key or `MATCH` pattern for an option and ignoring lowercase `novalues`
+- Fixed 44 commands and 89 module commands throwing "Cannot use … with redis-cluster" (#1235, #1822)
+- Fixed `HSCAN` treating `NOVALUES` in a key or pattern as an option, and ignoring lowercase `novalues` (#1829)
 - Fixed various `ClientInterface` and `ClientContextInterface` annotations (#1824)
-- Fixed `CLIENT LIST` values containing `=` being cut off at the first `=` (#1770)
+- Fixed `CLIENT LIST` values containing `=` being cut off (#1770)
 - Fixed a fractional `read_write_timeout` raising a deprecation on PHP 8.1+ (#1770)
-- Fixed `RedisCluster` following `-MOVED` and `-READONLY` endlessly, and retrying `-READONLY` on the same node (#1810)
+- Fixed `RedisCluster` following `-MOVED` and `-READONLY` endlessly (#1810)
 - Fixed `user` and `pass` URI query parameters overriding the URI's credentials (#1817)
 - Fixed invalid connection URIs leaking credentials in the exception message (#1817)
 - Fixed retried atomic pipelines running commands outside the transaction (#1811)
 - Fixed retried cluster and replication pipelines reading stale responses (#1811)
-- Fixed RESP3 push frames, e.g. client-side caching invalidations, being returned as the reply of the next command (#1827)
-- Fixed `RedisCluster` reading from the first node instead of the one with data, e.g. in sharded Pub/Sub consumers (#1828)
-- Fixed uppercase `GETEX` modifiers throwing an error (#1836)
-- Fixed uppercase sorting, aggregate, `BYLEX`/`BYSCORE`, `BIT`/`BYTE` and `LEFT`/`RIGHT` arguments being dropped
+- Fixed RESP3 push frames being returned as the reply of the next command (#1827)
+- Fixed `RedisCluster` reading from the wrong node, e.g. in sharded Pub/Sub consumers (#1828)
 - Fixed `SentinelReplication` pipelines failing on the demoted master after a failover (#1834)
-- Fixed `ZMPOP` and `BZMPOP` rejecting uppercase `MIN`/`MAX` modifiers
+- Fixed uppercase modifiers such as `DESC`, `BYSCORE`, `MIN` or `EX` being dropped or rejected (#1831, #1835, #1836)
 
 ### Security
 - Fixed persistent connections reusing unread replies and session state left behind by interrupted requests; ACL users need the `ECHO` permission for their sockets to be reused (GHSA-76pm-m236-89rf)
