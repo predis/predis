@@ -50,7 +50,7 @@ class ZMPOP_Test extends PredisCommandTestCase
      * @group disconnected
      * @dataProvider responsesProvider
      */
-    public function testParseResponse(array $actualResponse, array $expectedResponse): void
+    public function testParseResponse(?array $actualResponse, ?array $expectedResponse): void
     {
         $this->assertSame($expectedResponse, $this->getCommand()->parseResponse($actualResponse));
     }
@@ -137,6 +137,18 @@ class ZMPOP_Test extends PredisCommandTestCase
 
     /**
      * @group connected
+     * @return void
+     * @requiresRedisVersion >= 7.0.0
+     */
+    public function testReturnsNullOnEmptySortedSet(): void
+    {
+        $redis = $this->getClient();
+
+        $this->assertNull($redis->zmpop(['empty sorted set']));
+    }
+
+    /**
+     * @group connected
      * @dataProvider unexpectedValuesProvider
      * @param  array  $keys
      * @param  string $modifier
@@ -195,6 +207,10 @@ class ZMPOP_Test extends PredisCommandTestCase
     public function responsesProvider(): array
     {
         return [
+            'null' => [
+                null,
+                null,
+            ],
             'null-element array' => [
                 [null],
                 [null],

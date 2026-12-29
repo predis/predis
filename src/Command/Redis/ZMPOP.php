@@ -57,6 +57,10 @@ class ZMPOP extends RedisCommand
 
     public function parseResponse($data)
     {
+        if (null === $data) {
+            return null;
+        }
+
         $key = array_shift($data);
 
         if (null === $key) {
