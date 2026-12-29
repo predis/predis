@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+### Fixed
+- Fixed `ZMPOP` and `BZMPOP` leaving out members with a score of 0
 
 ## v3.9.0 (2026-12-28)
 ### Added
