@@ -67,6 +67,14 @@ class GeoByTest extends PredisTestCase
                 ['first argument', new ByRadius(1, 'km'), 'third argument'],
                 ['first argument', 'BYRADIUS', 1, 'km', 'third argument'],
             ],
+            'BYRADIUS argument with uppercase unit' => [
+                ['first argument', new ByRadius(1, 'KM'), 'third argument'],
+                ['first argument', 'BYRADIUS', 1, 'km', 'third argument'],
+            ],
+            'BYBOX argument with mixed-case unit' => [
+                ['first argument', new ByBox(1, 1, 'Ft'), 'third argument'],
+                ['first argument', 'BYBOX', 1, 1, 'ft', 'third argument'],
+            ],
             'BYBOX argument' => [
                 ['first argument', new ByBox(1, 1, 'km'), 'third argument'],
                 ['first argument', 'BYBOX', 1, 1, 'km', 'third argument'],
