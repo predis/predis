@@ -46,15 +46,19 @@ class ExponentialBackoff implements RetryStrategyInterface
      */
     public function compute(int $failures): int
     {
+        $interval = $this->base * 2 ** $failures;
+
         if ($this->withJitter) {
-            return min($this->cap, (mt_rand(0, mt_getrandmax() - 1) / mt_getrandmax()) * ($this->base * 2 ** $failures));
+            $interval = (mt_rand(0, mt_getrandmax() - 1) / mt_getrandmax()) * $interval;
         }
 
+        // A non-positive cap means no cap, as used by the cluster and
+        // sentinel retry paths; it must not clamp the interval to <= 0.
         if ($this->cap > 0) {
-            return min($this->cap, $this->base * 2 ** $failures);
+            return (int) min($this->cap, $interval);
         }
 
-        return $this->base * 2 ** $failures;
+        return (int) $interval;
     }
 
     /**

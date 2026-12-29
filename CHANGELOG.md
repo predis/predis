@@ -4,6 +4,7 @@
 ### Fixed
 - Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)
 - Fixed `ZMPOP` and `BZMPOP` leaving out members with a score of 0
+- Fixed `ExponentialBackoff` with jitter and no cap (`cap <= 0`) returning a non-positive interval instead of backing off
 
 ## v3.9.0 (2026-12-28)
 ### Added
