@@ -45,6 +45,9 @@ class VLINKS_Test extends PredisCommandTestCase
 
         $command->setArguments(['key', 'value', true]);
         $this->assertSame(['key', 'value', 'WITHSCORES'], $command->getArguments());
+
+        $command->setArguments(['key', 'value', false]);
+        $this->assertSame(['key', 'value'], $command->getArguments());
     }
 
     /**

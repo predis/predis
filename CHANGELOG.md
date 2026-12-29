@@ -3,6 +3,8 @@
 ## Unreleased
 ### Fixed
 - Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)
+- Fixed `VEMB` throwing a `TypeError` on non-existing keys and elements
+- Fixed `VEMB` and `VLINKS` sending `RAW` and `WITHSCORES` when the argument is `false`
 
 ## v3.9.0 (2026-12-28)
 ### Added
