@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Fixed
+- Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)
 - Fixed `ZSCAN` and the `SortedSetKey` iterator returning infinite scores as 0
 
 ## v3.9.0 (2026-12-28)
