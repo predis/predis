@@ -2,7 +2,7 @@
 
 ## Unreleased
 ### Added
-- Added `MEMORY USAGE` command to ClusterStrategy
+- Added `MEMORY USAGE`, `LPOS`, `VISMEMBER`, `GEORADIUS_RO` and `GEORADIUSBYMEMBER_RO` commands to ClusterStrategy
 
 ### Fixed
 - Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)

@@ -109,6 +109,7 @@ abstract class ClusterStrategy implements StrategyInterface
             'LMOVEM' => [$this, 'getKeyFromFirstTwoKeys'],
             'LMPOP' => [$this, 'getKeyFromNumkeysCommands'],
             'LPOP' => $getKeyFromFirstArgument,
+            'LPOS' => $getKeyFromFirstArgument,
             'RPOP' => $getKeyFromFirstArgument,
             'RPOPLPUSH' => $getKeyFromAllArguments,
             'BLMOVE' => [$this, 'getKeyFromFirstTwoKeys'],
@@ -279,6 +280,7 @@ abstract class ClusterStrategy implements StrategyInterface
             'VEMB' => $getKeyFromFirstArgument,
             'VGETATTR' => $getKeyFromFirstArgument,
             'VINFO' => $getKeyFromFirstArgument,
+            'VISMEMBER' => $getKeyFromFirstArgument,
             'VLINKS' => $getKeyFromFirstArgument,
             'VRANDMEMBER' => $getKeyFromFirstArgument,
             'VRANGE' => $getKeyFromFirstArgument,
@@ -417,6 +419,8 @@ abstract class ClusterStrategy implements StrategyInterface
             'GEOSEARCHSTORE' => [$this, 'getKeyFromFirstTwoKeys'],
             'GEORADIUS' => [$this, 'getKeyFromGeoradiusCommands'],
             'GEORADIUSBYMEMBER' => [$this, 'getKeyFromGeoradiusCommands'],
+            'GEORADIUS_RO' => $getKeyFromFirstArgument,
+            'GEORADIUSBYMEMBER_RO' => $getKeyFromFirstArgument,
 
             /* sharded pubsub */
             'SSUBSCRIBE' => $getKeyFromAllArguments,
