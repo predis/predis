@@ -37,6 +37,8 @@ abstract class AbstractBy implements ByInterface
      */
     protected function setUnit(string $unit): void
     {
+        $unit = strtolower($unit);
+
         if (!in_array($unit, self::$unitEnum, true)) {
             throw new UnexpectedValueException('Wrong value given for unit');
         }
