@@ -68,7 +68,7 @@ class ZMPOP extends RedisCommand
 
         for ($i = 0, $iMax = count($data); $i < $iMax; $i++) {
             for ($j = 0, $jMax = count($data[$i]); $j < $jMax; ++$j) {
-                if ($data[$i][$j + 1] ?? false) {
+                if (isset($data[$i][$j + 1])) {
                     $parsedData[$data[$i][$j]] = $data[$i][++$j];
                 }
             }

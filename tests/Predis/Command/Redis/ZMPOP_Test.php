@@ -203,6 +203,10 @@ class ZMPOP_Test extends PredisCommandTestCase
                 ['key', [['member1', 1, 'member2', 2, 'member3', 3]]],
                 ['key' => ['member1' => 1, 'member2' => 2, 'member3' => 3]],
             ],
+            'with zero score' => [
+                ['key', [['member1', '0'], ['member2', '2']]],
+                ['key' => ['member1' => '0', 'member2' => '2']],
+            ],
         ];
     }
 
@@ -232,6 +236,14 @@ class ZMPOP_Test extends PredisCommandTestCase
                 2,
                 ['test-zmpop' => ['member3' => '3', 'member2' => '2']],
                 ['member1'],
+            ],
+            'with zero score' => [
+                [0, 'member1', 2, 'member2', 3, 'member3'],
+                'test-zmpop',
+                'min',
+                2,
+                ['test-zmpop' => ['member1' => '0', 'member2' => '2']],
+                ['member3'],
             ],
         ];
     }
