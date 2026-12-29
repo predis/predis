@@ -62,6 +62,7 @@ abstract class ClusterStrategy implements StrategyInterface
             'DUMP' => $getKeyFromFirstArgument,
             'RESTORE' => $getKeyFromFirstArgument,
             'OBJECT' => [$this, 'getKeyFromObjectCommand'],
+            'MEMORY' => [$this, 'getKeyFromObjectCommand'],
             'FLUSHDB' => [$this, 'getFakeKey'],
 
             /* commands operating on string values */
@@ -571,7 +572,7 @@ abstract class ClusterStrategy implements StrategyInterface
 
     /**
      * Extracts the key from commands where it follows a subcommand (e.g. OBJECT
-     * ENCODING and JSON.DEBUG MEMORY).
+     * ENCODING, MEMORY USAGE and JSON.DEBUG MEMORY).
      *
      * @param CommandInterface $command Command instance.
      *

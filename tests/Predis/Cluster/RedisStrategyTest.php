@@ -498,6 +498,20 @@ class RedisStrategyTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testKeysForMemorySubcommand(): void
+    {
+        $strategy = $this->getClusterStrategy();
+
+        $command = RawCommand::create('MEMORY', 'USAGE', 'key');
+        $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command));
+
+        $command = RawCommand::create('MEMORY', 'STATS');
+        $this->assertNull($strategy->getSlot($command));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testKeysForGeoradiusCommand(): void
     {
         $strategy = $this->getClusterStrategy();
@@ -855,6 +869,7 @@ class RedisStrategyTest extends PredisTestCase
             'DUMP' => 'keys-first',
             'RESTORE' => 'keys-first',
             'OBJECT' => 'keys-object-subcommand',
+            'MEMORY' => 'keys-memory-subcommand',
             'FLUSHDB' => 'keys-fake',
 
             /* commands operating on string values */
