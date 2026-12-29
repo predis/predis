@@ -81,6 +81,17 @@ class ZSCAN_Test extends PredisCommandTestCase
     /**
      * @group disconnected
      */
+    public function testFilterArgumentsWithZeroAsMatchOption(): void
+    {
+        $command = $this->getCommand();
+        $command->setArguments(['key', 0, ['match' => '0']]);
+
+        $this->assertSame(['key', 0, 'MATCH', '0'], $command->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testParseResponse(): void
     {
         $raw = ['3', ['member:1', '1', 'member:2', '2', 'member:3', '3']];

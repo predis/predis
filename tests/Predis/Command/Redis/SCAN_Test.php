@@ -79,6 +79,31 @@ class SCAN_Test extends PredisCommandTestCase
     /**
      * @group disconnected
      */
+    public function testFilterArgumentsWithTypeOption(): void
+    {
+        $command = $this->getCommand();
+
+        $command->setArguments([0, ['match' => 'key:*', 'count' => 5, 'type' => 'hash']]);
+        $this->assertSame([0, 'MATCH', 'key:*', 'COUNT', 5, 'TYPE', 'hash'], $command->getArguments());
+
+        $command->setArguments([0, ['type' => null]]);
+        $this->assertSame([0], $command->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testFilterArgumentsWithZeroAsMatchOption(): void
+    {
+        $command = $this->getCommand();
+        $command->setArguments([0, ['match' => '0']]);
+
+        $this->assertSame([0, 'MATCH', '0'], $command->getArguments());
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testParseResponse(): void
     {
         $raw = ['3', ['key:1', 'key:2', 'key:3']];
@@ -152,5 +177,31 @@ class SCAN_Test extends PredisCommandTestCase
 
         $this->assertSame('0', $response[0]);
         $this->assertEmpty($response[1]);
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testScanWithTypeOption(): void
+    {
+        $redis = $this->getClient();
+        $redis->set('key:string', 'value');
+        $redis->hset('key:hash', 'field', 'value');
+
+        $this->assertSame(['0', ['key:hash']], $redis->scan(0, ['TYPE' => 'hash', 'COUNT' => 100]));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testScanWithTypeOptionResp3(): void
+    {
+        $redis = $this->getResp3Client();
+        $redis->set('key:string', 'value');
+        $redis->hset('key:hash', 'field', 'value');
+
+        $this->assertSame(['0', ['key:hash']], $redis->scan(0, ['TYPE' => 'hash', 'COUNT' => 100]));
     }
 }
