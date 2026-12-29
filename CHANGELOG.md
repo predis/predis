@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+### Fixed
+- Fixed `ZSCAN` and the `SortedSetKey` iterator returning infinite scores as 0
 
 ## v3.9.0 (2026-12-28)
 ### Added
