@@ -78,7 +78,6 @@ class ZSCAN extends RedisCommand
                 $member = $members[$i];
                 $score = $members[++$i];
 
-                // Infinite scores are replied as "inf" and "-inf"
                 if ('inf' === $score) {
                     $score = INF;
                 } elseif ('-inf' === $score) {
