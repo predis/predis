@@ -217,6 +217,15 @@ class BZMPOP_Test extends PredisCommandTestCase
                 ['test-bzmpop' => ['member3' => '3', 'member2' => '2']],
                 ['member1'],
             ],
+            'with zero score' => [
+                1,
+                [0, 'member1', 2, 'member2', 3, 'member3'],
+                'test-bzmpop',
+                'min',
+                2,
+                ['test-bzmpop' => ['member1' => '0', 'member2' => '2']],
+                ['member3'],
+            ],
         ];
     }
 
