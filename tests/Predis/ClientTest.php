@@ -1225,7 +1225,7 @@ class ClientTest extends PredisTestCase
         $callable
             ->expects($this->once())
             ->method('__invoke')
-            ->willReturnCallback(static function ($tx) { $tx->ping(); });
+            ->willReturnCallback(static function ($tx): void { $tx->ping(); });
 
         $client = new Client($connection);
         $client->transaction($options, $callable);
@@ -1584,7 +1584,7 @@ class ClientTest extends PredisTestCase
     public function testStandaloneNodeRetryCommandExecutionOnTimeoutException(): void
     {
         $retries = 0;
-        $mockDisconnect = static function () use (&$retries) {
+        $mockDisconnect = static function () use (&$retries): void {
             $streamConnection = new StreamConnection(new Parameters([
                 'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
             ]));
@@ -1628,7 +1628,7 @@ class ClientTest extends PredisTestCase
         $retry = new Retry(new ExponentialBackoff(100, 1000), 3);
         $retriesCount = 0;
         $retryWrapperFunc = static function (callable $do, ?callable $fail = null) use ($retry, &$retriesCount) {
-            $failWrapperFunc = static function (Exception $e) use (&$retriesCount, $fail) {
+            $failWrapperFunc = static function (Exception $e) use (&$retriesCount, $fail): void {
                 ++$retriesCount;
                 $fail($e);
             };
@@ -1682,7 +1682,7 @@ class ClientTest extends PredisTestCase
         }
 
         $retries = 0;
-        $mockDisconnect = static function () use (&$retries) {
+        $mockDisconnect = static function () use (&$retries): void {
             $streamConnection = new StreamConnection(new Parameters([
                 'retry' => new Retry(new ExponentialBackoff(1000, 10000), 3),
             ]));

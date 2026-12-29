@@ -240,7 +240,7 @@ class ClientAttributesTest extends PredisTestCase
         $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection->method('readResponse')->willReturn('bar');
 
-        $this->clientOf($connection, ['tenant' => 'a'])->pipeline(function ($pipe) {
+        $this->clientOf($connection, ['tenant' => 'a'])->pipeline(function ($pipe): void {
             $pipe->get('foo');
         });
 
@@ -257,7 +257,7 @@ class ClientAttributesTest extends PredisTestCase
     {
         $this->enableMetrics();
 
-        $this->clientOf($this->transactionalConnection(), ['tenant' => 'a'])->transaction(function ($tx) {
+        $this->clientOf($this->transactionalConnection(), ['tenant' => 'a'])->transaction(function ($tx): void {
             $tx->set('foo', 'bar');
         });
 
@@ -318,7 +318,7 @@ class ClientAttributesTest extends PredisTestCase
         $plain = $this->clientReturning('bar');
 
         $this->clientOf($this->transactionalConnection(), ['tenant' => 'a'])->transaction(
-            function ($tx) use ($tagged, $plain) {
+            function ($tx) use ($tagged, $plain): void {
                 $tagged->get('foo');
                 $plain->get('foo');
                 $tx->set('foo', 'bar');
@@ -412,7 +412,7 @@ class ClientAttributesTest extends PredisTestCase
 
         $lazy = $this->createStreamConnection();
         $connection = $this->getMockBuilder(NodeConnectionInterface::class)->getMock();
-        $connection->method('writeRequest')->willReturnCallback(static function () use ($lazy) {
+        $connection->method('writeRequest')->willReturnCallback(static function () use ($lazy): void {
             $lazy->connect();
         });
 
@@ -556,7 +556,7 @@ class ClientAttributesTest extends PredisTestCase
         $meter->method('createCounter')->willReturnCallback(function ($name) {
             $counter = $this->createMock(CounterInterface::class);
             $counter->method('isEnabled')->willReturn(true);
-            $counter->method('add')->willReturnCallback(function ($amount, $attributes) use ($name) {
+            $counter->method('add')->willReturnCallback(function ($amount, $attributes) use ($name): void {
                 $this->recorded[$name][] = $attributes;
             });
 
@@ -566,7 +566,7 @@ class ClientAttributesTest extends PredisTestCase
         $meter->method('createHistogram')->willReturnCallback(function ($name) {
             $histogram = $this->createMock(HistogramInterface::class);
             $histogram->method('isEnabled')->willReturn(true);
-            $histogram->method('record')->willReturnCallback(function ($amount, $attributes) use ($name) {
+            $histogram->method('record')->willReturnCallback(function ($amount, $attributes) use ($name): void {
                 $this->recorded[$name][] = $attributes;
             });
 

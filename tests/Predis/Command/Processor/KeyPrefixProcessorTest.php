@@ -129,7 +129,7 @@ class KeyPrefixProcessorTest extends PredisTestCase
             ->expects($this->once())
             ->method('__invoke')
             ->with($command, 'prefix:')
-            ->willReturnCallback(static function ($command, $prefix) {
+            ->willReturnCallback(static function ($command, $prefix): void {
                 $command->setRawArguments(['prefix:key', 'value']);
             });
 
@@ -154,7 +154,7 @@ class KeyPrefixProcessorTest extends PredisTestCase
             ->expects($this->once())
             ->method('__invoke')
             ->with($command, 'prefix:')
-            ->willReturnCallback(static function ($command, $prefix) {
+            ->willReturnCallback(static function ($command, $prefix): void {
                 $command->setRawArguments(['prefix:key', 'value']);
             });
 

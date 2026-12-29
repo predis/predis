@@ -60,7 +60,7 @@ class RetryTest extends TestCase
         $retry = new Retry($backoffStrategy, $retries);
         $retriesCount = 0;
 
-        $callable = static function () use (&$retriesCount, $retries) {
+        $callable = static function () use (&$retriesCount, $retries): void {
             if ($retriesCount >= $retries) {
                 return;
             }
@@ -90,7 +90,7 @@ class RetryTest extends TestCase
         $retriesCount = 0;
         $callCount = 0;
 
-        $doCallable = function () use (&$callCount) {
+        $doCallable = function () use (&$callCount): void {
             ++$callCount;
 
             if ($callCount <= 3) {
@@ -103,7 +103,7 @@ class RetryTest extends TestCase
             throw new StreamInitException();
         };
 
-        $failCallable = static function () use (&$retriesCount) {
+        $failCallable = static function () use (&$retriesCount): void {
             ++$retriesCount;
         };
 

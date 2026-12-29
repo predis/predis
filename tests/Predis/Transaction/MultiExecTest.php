@@ -154,7 +154,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback($expected, $commands);
         $tx = $this->getMockedTransaction($callback);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             $tx->echo('one');
             $tx->echo('two');
             $tx->echo('three');
@@ -177,7 +177,7 @@ class MultiExecTest extends PredisTestCase
         $exception = null;
 
         try {
-            $tx->echo('foo')->execute(static function ($tx) {
+            $tx->echo('foo')->execute(static function ($tx): void {
                 $tx->echo('bar');
             });
         } catch (Exception $ex) {
@@ -198,7 +198,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(null, $commands);
         $tx = $this->getMockedTransaction($callback);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             // NOOP
         });
 
@@ -219,7 +219,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(null, $commands);
         $tx = $this->getMockedTransaction($callback);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             $tx->exec();
         });
 
@@ -237,7 +237,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(null, $commands);
         $tx = $this->getMockedTransaction($callback);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             $tx->discard();
         });
 
@@ -255,7 +255,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(null, $commands);
         $tx = $this->getMockedTransaction($callback);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             $tx->set('foo', 'bar');
             $tx->get('foo');
             $tx->discard();
@@ -275,7 +275,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(null, $commands, $cas);
         $tx = $this->getMockedTransaction($callback, ['cas' => true, 'watch' => 'foo']);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             $tx->get('foo');
             $tx->discard();
         });
@@ -328,7 +328,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback($expected, $commands);
         $tx = $this->getMockedTransaction($callback);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             $tx->echo('before DISCARD');
             $tx->discard();
             $tx->echo('after DISCARD');
@@ -413,7 +413,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(['bar'], $txCommands, $casCommands);
         $tx = $this->getMockedTransaction($callback, ['cas' => true], ['prefix' => 'prefix:']);
 
-        $tx->execute(static function (MultiExec $tx) {
+        $tx->execute(static function (MultiExec $tx): void {
             $tx->watch(['foo', 'hoge']);
             $tx->multi();
             $tx->get('foo');
@@ -433,7 +433,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(['bar'], $txCommands, $casCommands);
         $tx = $this->getMockedTransaction($callback, ['watch' => 'foo'], ['prefix' => 'prefix:']);
 
-        $tx->execute(static function (MultiExec $tx) {
+        $tx->execute(static function (MultiExec $tx): void {
             $tx->get('foo');
         });
 
@@ -449,7 +449,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback(['bar'], $txCommands, $casCommands);
         $tx = $this->getMockedClusterTransaction($callback, ['cas' => true], ['prefix' => 'prefix:']);
 
-        $tx->execute(static function (MultiExec $tx) {
+        $tx->execute(static function (MultiExec $tx): void {
             $tx->watch('{a}foo');
             $tx->multi();
             $tx->get('{a}foo');
@@ -472,7 +472,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback($expected, $txCommands, $casCommands);
         $tx = $this->getMockedTransaction($callback, $options);
 
-        $responses = $tx->execute(static function ($tx) {
+        $responses = $tx->execute(static function ($tx): void {
             $tx->get('foo');
             $tx->get('hoge');
         });
@@ -523,7 +523,7 @@ class MultiExecTest extends PredisTestCase
         $tx = $this->getMockedTransaction($callback, $options);
 
         $test = $this;
-        $responses = $tx->execute(static function ($tx) use ($test) {
+        $responses = $tx->execute(static function ($tx) use ($test): void {
             $tx->watch('foobar');
 
             $response1 = $tx->get('foo');
@@ -551,7 +551,7 @@ class MultiExecTest extends PredisTestCase
         $commands = [];
         $tx = $this->getMockedTransaction($this->getExecuteCallback([], $commands));
 
-        $tx->execute(static function ($tx) {
+        $tx->execute(static function ($tx): void {
             $tx->multi();
         });
 
@@ -567,7 +567,7 @@ class MultiExecTest extends PredisTestCase
         $tx = $this->getMockedTransaction($this->getExecuteCallback([], $commands));
 
         try {
-            $tx->execute(static function ($tx) {
+            $tx->execute(static function ($tx): void {
                 $tx->set('foo', 'bar');
 
                 throw new TypeError('Invalid callback argument');
@@ -591,7 +591,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback([], $txCommands, $casCommands);
         $tx = $this->getMockedTransaction($callback, $options);
 
-        $tx->execute(static function ($tx) {
+        $tx->execute(static function ($tx): void {
             $tx->multi();
         });
 
@@ -610,7 +610,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback([], $txCommands, $casCommands);
         $tx = $this->getMockedTransaction($callback, $options);
 
-        $tx->execute(static function ($tx) {
+        $tx->execute(static function ($tx): void {
             $tx->get('foo');
             $tx->set('hoge', 'piyo');
         });
@@ -654,7 +654,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback($expected, $txCommands, $casCommands);
         $tx = $this->getMockedTransaction($callback, $options);
 
-        $responses = $tx->execute(static function (MultiExec $tx) use ($signal, &$attempts) {
+        $responses = $tx->execute(static function (MultiExec $tx) use ($signal, &$attempts): void {
             $tx->get('foo');
 
             if ($attempts > 0) {
@@ -681,7 +681,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback();
         $tx = $this->getMockedTransaction($callback);
 
-        $tx->execute(static function ($tx) {
+        $tx->execute(static function ($tx): void {
             $tx->echo('!!ABORT!!');
         });
     }
@@ -700,7 +700,7 @@ class MultiExecTest extends PredisTestCase
         $responses = null;
 
         try {
-            $responses = $tx->execute(static function (MultiExec $tx) {
+            $responses = $tx->execute(static function (MultiExec $tx): void {
                 $tx->set('foo', 'bar');
                 $tx->get('foo');
 
@@ -729,7 +729,7 @@ class MultiExecTest extends PredisTestCase
         $responses = null;
 
         try {
-            $responses = $tx->execute(static function (MultiExec $tx) {
+            $responses = $tx->execute(static function (MultiExec $tx): void {
                 $tx->set('foo', 'bar');
                 $tx->echo('ERR Invalid operation');
                 $tx->get('foo');
@@ -810,9 +810,9 @@ class MultiExecTest extends PredisTestCase
         $this->assertSame($tx, $tx->unwatch());
 
         foreach ([
-            static function (MultiExec $tx) { $tx->set('foo', 'baz'); },
-            static function (MultiExec $tx) { $tx->watch('foo'); },
-            static function (MultiExec $tx) { $tx->execute(); },
+            static function (MultiExec $tx): void { $tx->set('foo', 'baz'); },
+            static function (MultiExec $tx): void { $tx->watch('foo'); },
+            static function (MultiExec $tx): void { $tx->execute(); },
         ] as $reuse) {
             try {
                 $reuse($tx);
@@ -864,7 +864,7 @@ class MultiExecTest extends PredisTestCase
         $tx = $this->getMockedClusterTransaction($this->getExecuteCallback(['OK'], $commands));
 
         try {
-            $tx->execute(static function (MultiExec $tx) {
+            $tx->execute(static function (MultiExec $tx): void {
                 $tx->set('{a}foo', 'bar');
 
                 try {
@@ -893,7 +893,7 @@ class MultiExecTest extends PredisTestCase
             ['cas' => true, 'watch' => '{a}foo']
         );
 
-        $response = $tx->execute(static function (MultiExec $tx) {
+        $response = $tx->execute(static function (MultiExec $tx): void {
             $tx->get('{a}foo');
 
             try {
@@ -931,7 +931,7 @@ class MultiExecTest extends PredisTestCase
         );
 
         try {
-            $tx->execute(static function (MultiExec $tx) {
+            $tx->execute(static function (MultiExec $tx): void {
                 $tx->get('{a}foo');
 
                 try {
@@ -969,7 +969,7 @@ class MultiExecTest extends PredisTestCase
             ['cas' => true, 'watch' => '{a}foo']
         );
 
-        $response = $tx->execute(function (MultiExec $tx) {
+        $response = $tx->execute(function (MultiExec $tx): void {
             $tx->get('{a}foo');
 
             try {
@@ -1003,7 +1003,7 @@ class MultiExecTest extends PredisTestCase
             : $this->getMockedTransaction($callback, $options);
 
         try {
-            $tx->execute(static function (MultiExec $tx) {
+            $tx->execute(static function (MultiExec $tx): void {
                 $tx->get('{a}foo');
                 $tx->get('{a}hash');
             });
@@ -1152,7 +1152,7 @@ class MultiExecTest extends PredisTestCase
         $connection
             ->expects($this->once())
             ->method('disconnect')
-            ->willReturnCallback(static function () use (&$connected) {
+            ->willReturnCallback(static function () use (&$connected): void {
                 $connected = false;
             });
         $connection
@@ -1219,7 +1219,7 @@ class MultiExecTest extends PredisTestCase
         $connection
             ->expects($this->once())
             ->method('disconnect')
-            ->willReturnCallback(static function () use (&$connected) {
+            ->willReturnCallback(static function () use (&$connected): void {
                 $connected = false;
             });
         $connection
@@ -1394,7 +1394,7 @@ class MultiExecTest extends PredisTestCase
         $connection
             ->expects($this->once())
             ->method('disconnect')
-            ->willReturnCallback(static function () use (&$connected) {
+            ->willReturnCallback(static function () use (&$connected): void {
                 $connected = false;
             });
         $connection
@@ -1533,7 +1533,7 @@ class MultiExecTest extends PredisTestCase
             });
         $connection
             ->method('disconnect')
-            ->willReturnCallback(static function () use (&$connected) {
+            ->willReturnCallback(static function () use (&$connected): void {
                 $connected = false;
             });
         $connection
@@ -1634,8 +1634,8 @@ class MultiExecTest extends PredisTestCase
     {
         return [
             'exception in block' => [
-                static function (Client $client) {
-                    $client->transaction(static function (MultiExec $tx) {
+                static function (Client $client): void {
+                    $client->transaction(static function (MultiExec $tx): void {
                         $tx->set('foo', 'bar');
 
                         throw new RuntimeException('block failed');
@@ -1645,15 +1645,15 @@ class MultiExecTest extends PredisTestCase
                 'block failed',
             ],
             'block after fluent interface' => [
-                static function (Client $client) {
+                static function (Client $client): void {
                     $tx = new MultiExec($client);
-                    $tx->set('foo', 'bar')->execute(static function () {});
+                    $tx->set('foo', 'bar')->execute(static function (): void {});
                 },
                 ClientException::class,
                 'Cannot execute a transaction block after using fluent interface.',
             ],
             'retry without block' => [
-                static function (Client $client) {
+                static function (Client $client): void {
                     $tx = new MultiExec($client, ['retry' => 1]);
                     $tx->set('foo', 'bar')->execute();
                 },
@@ -1796,7 +1796,7 @@ class MultiExecTest extends PredisTestCase
 
         $tx = new MultiExec(new Client($mockConnection));
 
-        $responses = $tx->execute(static function (MultiExec $tx) {
+        $responses = $tx->execute(static function (MultiExec $tx): void {
             $tx->set('key', 'value');
             $tx->set('key', 'value');
             $tx->set('key', 'value');
@@ -1818,7 +1818,7 @@ class MultiExecTest extends PredisTestCase
         $tx = $this->getMockedClusterTransaction($callback, $options);
 
         $test = $this;
-        $responses = $tx->execute(static function ($tx) use ($test) {
+        $responses = $tx->execute(static function ($tx) use ($test): void {
             $test->assertSame('DUMMY_RESPONSE', $tx->get('{cas}foo'));
 
             $tx->multi();
@@ -1846,7 +1846,7 @@ class MultiExecTest extends PredisTestCase
         $caught = null;
 
         try {
-            $tx->execute(static function ($tx) use ($exception) {
+            $tx->execute(static function ($tx) use ($exception): void {
                 $tx->get('{cas}foo');
                 $tx->multi();
                 $tx->set('{cas}foo', 'bar');
@@ -1883,7 +1883,7 @@ class MultiExecTest extends PredisTestCase
         $callback = $this->getExecuteCallback($expected, $txCommands, $casCommands);
         $tx = $this->getMockedClusterTransaction($callback, $options);
 
-        $responses = $tx->execute(static function (MultiExec $tx) use (&$attempts) {
+        $responses = $tx->execute(static function (MultiExec $tx) use (&$attempts): void {
             $tx->get('{cas}foo');
 
             if ($attempts > 0) {
@@ -1932,7 +1932,7 @@ class MultiExecTest extends PredisTestCase
             },
             ['retry' => 2]
         );
-        $block = static function (MultiExec $tx) use (&$calls) {
+        $block = static function (MultiExec $tx) use (&$calls): void {
             $calls++;
             $tx->get('{a}foo');
         };
@@ -2057,7 +2057,7 @@ class MultiExecTest extends PredisTestCase
 
         $tx = new MultiExec(new Client($cluster), ['retry' => 1]);
 
-        $responses = $tx->execute(static function (MultiExec $tx) {
+        $responses = $tx->execute(static function (MultiExec $tx): void {
             $tx->get('foo');
         });
 
@@ -2100,7 +2100,7 @@ class MultiExecTest extends PredisTestCase
 
         $tx = new MultiExec(new Client($cluster), ['watch' => 'foo']);
 
-        $responses = $tx->execute(static function (MultiExec $tx) {
+        $responses = $tx->execute(static function (MultiExec $tx): void {
             $tx->get('foo');
         });
 
@@ -2154,7 +2154,7 @@ class MultiExecTest extends PredisTestCase
         $tx = new MultiExec(new Client($cluster), ['watch' => 'foo']);
 
         try {
-            $tx->execute(static function (MultiExec $tx) {
+            $tx->execute(static function (MultiExec $tx): void {
                 $tx->set('foo', 'bar');
             });
             $this->fail('Expected the -ASK response to WATCH to fail the transaction.');
@@ -2177,7 +2177,7 @@ class MultiExecTest extends PredisTestCase
         $dead = $this->getMockConnection('tcp://127.0.0.1:6379?slots=0-16383');
         $dead
             ->method('executeCommand')
-            ->willReturnCallback(static function (CommandInterface $command) use (&$deadCommands, &$dead) {
+            ->willReturnCallback(static function (CommandInterface $command) use (&$deadCommands, &$dead): void {
                 $deadCommands[] = $command->getId();
 
                 throw new ConnectionException($dead, 'Connection lost');
@@ -2197,7 +2197,7 @@ class MultiExecTest extends PredisTestCase
 
         $tx = new MultiExec(new Client($cluster));
 
-        $responses = $tx->execute(static function (MultiExec $tx) {
+        $responses = $tx->execute(static function (MultiExec $tx): void {
             $tx->get('foo');
         });
 
@@ -2239,7 +2239,7 @@ class MultiExecTest extends PredisTestCase
         $cluster->add($alive);
 
         $client = new Client($cluster);
-        $block = static function (MultiExec $tx) {
+        $block = static function (MultiExec $tx): void {
             $tx->get('foo');
         };
 
@@ -2305,7 +2305,7 @@ class MultiExecTest extends PredisTestCase
         $redis->del($missing);
 
         try {
-            $redis->transaction(static function (MultiExec $tx) use ($key) {
+            $redis->transaction(static function (MultiExec $tx) use ($key): void {
                 $tx->set($key, 'queued');
                 $tx->executeCommand(new RawCommand('NOSUCHCMD', [$key]));
             });
@@ -2341,7 +2341,7 @@ class MultiExecTest extends PredisTestCase
         $calls = 0;
 
         try {
-            $redis->transaction(['retry' => 2], static function (MultiExec $tx) use ($key, &$calls) {
+            $redis->transaction(['retry' => 2], static function (MultiExec $tx) use ($key, &$calls): void {
                 $calls++;
                 $tx->set($key, 'queued');
                 $tx->mget($key, '{p1-other}value');
@@ -2353,7 +2353,7 @@ class MultiExecTest extends PredisTestCase
 
         $this->assertSame(1, $calls);
         $this->assertSame('original', $redis->get($key));
-        $this->assertEquals(['OK'], $redis->transaction(static function (MultiExec $tx) use ($key) {
+        $this->assertEquals(['OK'], $redis->transaction(static function (MultiExec $tx) use ($key): void {
             $tx->set($key, 'after');
         }));
         $this->assertSame('after', $redis->get($key));
@@ -2372,7 +2372,7 @@ class MultiExecTest extends PredisTestCase
         $redis->set($key, 'original');
         $calls = 0;
 
-        $responses = $redis->transaction(['watch' => $key, 'cas' => true, 'retry' => 1], static function (MultiExec $tx) use ($key, $other, &$calls) {
+        $responses = $redis->transaction(['watch' => $key, 'cas' => true, 'retry' => 1], static function (MultiExec $tx) use ($key, $other, &$calls): void {
             $tx->get($key);
 
             if (++$calls === 1) {
@@ -2398,7 +2398,7 @@ class MultiExecTest extends PredisTestCase
         $redis = $this->getClient();
 
         try {
-            $redis->transaction(static function (MultiExec $tx) {
+            $redis->transaction(static function (MultiExec $tx): void {
                 $tx->set('{a}foo', 'bar');
 
                 try {
@@ -2486,7 +2486,7 @@ class MultiExecTest extends PredisTestCase
         $originalClientId = $node->executeCommand(new RawCommand('CLIENT', ['ID']));
 
         try {
-            $redis->transaction(static function (MultiExec $tx) use ($key) {
+            $redis->transaction(static function (MultiExec $tx) use ($key): void {
                 $tx->set($key, 'queued');
                 $tx->executeCommand(new RawCommand('SET', [$key]));
             });
@@ -2519,7 +2519,7 @@ class MultiExecTest extends PredisTestCase
         $other = new Client($node->getParameters());
 
         try {
-            $redis->transaction(['cas' => true, 'watch' => $key], function (MultiExec $tx) use ($key, $hash, $other) {
+            $redis->transaction(['cas' => true, 'watch' => $key], function (MultiExec $tx) use ($key, $hash, $other): void {
                 try {
                     $tx->get($hash);
                     $this->fail('Expected the server error to be thrown.');
@@ -2554,7 +2554,7 @@ class MultiExecTest extends PredisTestCase
         $other = new Client($node->getParameters());
 
         try {
-            $redis->transaction(['cas' => true, 'watch' => $key], static function (MultiExec $tx) use ($hash) {
+            $redis->transaction(['cas' => true, 'watch' => $key], static function (MultiExec $tx) use ($hash): void {
                 $tx->get($hash);
             });
             $this->fail('Expected the server error to be thrown.');
@@ -2578,7 +2578,7 @@ class MultiExecTest extends PredisTestCase
         $key = '{cas}counter';
         $redis->set($key, '7');
 
-        $response = $redis->transaction(['cas' => true, 'watch' => $key], function (MultiExec $tx) use ($key) {
+        $response = $redis->transaction(['cas' => true, 'watch' => $key], function (MultiExec $tx) use ($key): void {
             $current = $tx->get($key);
             $this->assertSame('7', $current);
             $tx->multi();
@@ -2604,7 +2604,7 @@ class MultiExecTest extends PredisTestCase
         $caught = null;
 
         try {
-            $redis->transaction(['cas' => true, 'watch' => $key], static function (MultiExec $tx) use ($key, $exception) {
+            $redis->transaction(['cas' => true, 'watch' => $key], static function (MultiExec $tx) use ($key, $exception): void {
                 $tx->multi();
                 $tx->set($key, 'queued');
 
@@ -2634,7 +2634,7 @@ class MultiExecTest extends PredisTestCase
         $exception = null;
 
         try {
-            $client->transaction(static function (MultiExec $tx) {
+            $client->transaction(static function (MultiExec $tx): void {
                 $tx->set('foo', 'bar');
                 throw new RuntimeException('TEST');
             });
@@ -2656,7 +2656,7 @@ class MultiExecTest extends PredisTestCase
         $value = (string) rand();
 
         try {
-            $client->transaction(static function (MultiExec $tx) use ($value) {
+            $client->transaction(static function (MultiExec $tx) use ($value): void {
                 $tx->set('foo', 'bar');
                 $tx->lpush('foo', 'bar');
                 $tx->set('foo', $value);
@@ -2766,7 +2766,7 @@ class MultiExecTest extends PredisTestCase
     {
         $client = $this->getClient([], ['exceptions' => false]);
 
-        $responses = $client->transaction(static function (MultiExec $tx) {
+        $responses = $client->transaction(static function (MultiExec $tx): void {
             $tx->set('foo', 'bar');
             $tx->lpush('foo', 'bar');
             $tx->echo('foobar');
@@ -2785,7 +2785,7 @@ class MultiExecTest extends PredisTestCase
     {
         $client = $this->getClient([], ['exceptions' => false]);
 
-        $responses = $client->transaction(static function (MultiExec $tx) {
+        $responses = $client->transaction(static function (MultiExec $tx): void {
             $tx->set('foo', 'bar');
             $tx->lpush('foo', 'bar');
             $tx->echo('foobar');
@@ -2856,7 +2856,7 @@ class MultiExecTest extends PredisTestCase
         $id = $client->client('ID');
 
         try {
-            $client->transaction(static function (MultiExec $tx) use ($admin, $id) {
+            $client->transaction(static function (MultiExec $tx) use ($admin, $id): void {
                 $tx->set('foo', 'bar');
                 $admin->client('KILL', 'ID', $id);
                 $tx->incr('counter');
@@ -2912,7 +2912,7 @@ class MultiExecTest extends PredisTestCase
     {
         $client = $this->getClient();
 
-        $responses = $client->transaction(static function (MultiExec $tx) {
+        $responses = $client->transaction(static function (MultiExec $tx): void {
             $tx->set('foo', 'bar');
             $tx->discard();
             $tx->set('hoge', 'piyo');
@@ -2934,7 +2934,7 @@ class MultiExecTest extends PredisTestCase
         $redis->hset('hash', 'field', 'value');
 
         try {
-            $redis->transaction(['cas' => true, 'watch' => 'foo'], static function (MultiExec $tx) {
+            $redis->transaction(['cas' => true, 'watch' => 'foo'], static function (MultiExec $tx): void {
                 $tx->get('hash');
             });
             $this->fail('Expected the server error to be thrown.');
@@ -2958,7 +2958,7 @@ class MultiExecTest extends PredisTestCase
         $client2 = $this->getClient();
 
         try {
-            $client1->transaction(['watch' => 'sentinel'], static function ($tx) use ($client2) {
+            $client1->transaction(['watch' => 'sentinel'], static function ($tx) use ($client2): void {
                 $tx->set('sentinel', 'client1');
                 $tx->get('sentinel');
                 $client2->set('sentinel', 'client2');
@@ -2982,7 +2982,7 @@ class MultiExecTest extends PredisTestCase
         $attempts = 0;
         $options = ['watch' => 'sentinel', 'cas' => true, 'retry' => 1];
 
-        $responses = $client1->transaction($options, static function ($tx) use ($client2, &$attempts) {
+        $responses = $client1->transaction($options, static function ($tx) use ($client2, &$attempts): void {
             $tx->get('sentinel');
 
             if (++$attempts === 1) {
@@ -3009,7 +3009,7 @@ class MultiExecTest extends PredisTestCase
         $client->set('foo', 'bar');
         $options = ['watch' => 'foo', 'cas' => true];
 
-        $responses = $client->transaction($options, static function ($tx) {
+        $responses = $client->transaction($options, static function ($tx): void {
             $tx->watch('foobar');
             $foo = $tx->get('foo');
 
@@ -3027,7 +3027,7 @@ class MultiExecTest extends PredisTestCase
         $client->set('foo', 'bar');
 
         $options = ['watch' => 'foo', 'cas' => true, 'retry' => 1];
-        $responses = $client->transaction($options, static function ($tx) use ($client2, &$hijack) {
+        $responses = $client->transaction($options, static function ($tx) use ($client2, &$hijack): void {
             $foo = $tx->get('foo');
             $tx->multi();
 
@@ -3056,7 +3056,7 @@ class MultiExecTest extends PredisTestCase
     {
         $redis = $this->getClient();
 
-        $response = $redis->transaction(static function (MultiExec $tx) {
+        $response = $redis->transaction(static function (MultiExec $tx): void {
             $tx->set('{foo}foo', 'value');
             $tx->set('{foo}bar', 'value');
             $tx->set('{foo}baz', 'value');
@@ -3080,7 +3080,7 @@ class MultiExecTest extends PredisTestCase
             'To be able to execute a transaction against cluster, all commands should operate on the same hash slot'
         );
 
-        $redis->transaction(static function (MultiExec $tx) {
+        $redis->transaction(static function (MultiExec $tx): void {
             $tx->set('foo_bar_baz', 'value');
             $tx->set('{foo}bar', 'value');
             $tx->set('{foo}baz', 'value');
@@ -3098,7 +3098,7 @@ class MultiExecTest extends PredisTestCase
         $redis = $this->getClient();
         $options = ['cas' => true, 'watch' => ['{foo}foo', '{foo}bar', '{foo}baz']];
 
-        $response = $redis->transaction($options, static function (MultiExec $tx) {
+        $response = $redis->transaction($options, static function (MultiExec $tx): void {
             $tx->multi();
             $tx->set('{foo}foo', 'value');
             $tx->set('{foo}bar', 'value');
@@ -3119,7 +3119,7 @@ class MultiExecTest extends PredisTestCase
         $redis = $this->getClient();
         $options = ['cas' => true, 'watch' => ['{foo}foo', '{foo}bar', '{foo}baz']];
 
-        $response = $redis->transaction($options, static function (MultiExec $tx) {
+        $response = $redis->transaction($options, static function (MultiExec $tx): void {
             $tx->multi();
             $tx->set('{foo}foo', 'value');
             $tx->set('{foo}bar', 'value');
@@ -3144,7 +3144,7 @@ class MultiExecTest extends PredisTestCase
         $this->expectException(TransactionException::class);
         $this->expectExceptionMessage('WATCHed keys should point to the same hash slot');
 
-        $redis->transaction($options, static function (MultiExec $tx) {
+        $redis->transaction($options, static function (MultiExec $tx): void {
             $tx->multi();
             $tx->set('{foo}foo', 'value');
             $tx->set('{foo}bar', 'value');
@@ -3168,7 +3168,7 @@ class MultiExecTest extends PredisTestCase
             'To be able to execute a transaction against cluster, all commands should operate on the same hash slot'
         );
 
-        $redis->transaction($options, static function (MultiExec $tx) {
+        $redis->transaction($options, static function (MultiExec $tx): void {
             $tx->multi();
             $tx->set('{foo}foo', 'value');
             $tx->set('{foo}bar', 'value');

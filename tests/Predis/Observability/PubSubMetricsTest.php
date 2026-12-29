@@ -225,7 +225,7 @@ class PubSubMetricsTest extends PredisTestCase
     private function enablePubSubMetrics(array $options = []): void
     {
         $counter = $this->createMock(CounterInterface::class);
-        $counter->method('add')->willReturnCallback(function ($amount, $attributes) {
+        $counter->method('add')->willReturnCallback(function ($amount, $attributes): void {
             $this->messages[] = $attributes;
         });
 

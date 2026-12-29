@@ -375,7 +375,7 @@ class HIMPORT_Test extends PredisCommandTestCase
 
         // The intended high-throughput pattern: PREPARE followed by dependent
         // SETs, back-to-back on one connection, using the raw command form.
-        $responses = $redis->pipeline(function ($pipe) {
+        $responses = $redis->pipeline(function ($pipe): void {
             $pipe->himport('PREPARE', 'shared', 'name', 'age');
             $pipe->himport('SET', 'shared:1', 'shared', 'heidi', '22');
             $pipe->himport('SET', 'shared:2', 'shared', 'ivan', '44');
@@ -396,7 +396,7 @@ class HIMPORT_Test extends PredisCommandTestCase
     {
         $redis = $this->getClient();
 
-        $responses = $redis->transaction(function ($tx) {
+        $responses = $redis->transaction(function ($tx): void {
             $tx->himport('PREPARE', 'shared', 'name', 'age');
             $tx->himport('SET', 'shared:1', 'shared', 'judy', '37');
         });

@@ -201,7 +201,7 @@ class ErrorCounterTest extends PredisTestCase
         $connection->method('executeCommand')->willReturn(new Error('NOAUTH Authentication required.'));
 
         try {
-            (new Client($connection))->transaction(function ($tx) {
+            (new Client($connection))->transaction(function ($tx): void {
                 $tx->set('foo', 'bar');
             });
             $this->fail('Expected an exception');
@@ -230,7 +230,7 @@ class ErrorCounterTest extends PredisTestCase
             });
 
         try {
-            (new Client($connection))->transaction(function ($tx) {
+            (new Client($connection))->transaction(function ($tx): void {
                 $tx->set('foo', 'bar');
             });
             $this->fail('Expected an AbortedMultiExecException');
@@ -284,7 +284,7 @@ class ErrorCounterTest extends PredisTestCase
         $cluster = new RedisCluster($factory, new Parameters(['protocol' => 2]));
         $cluster->add($seed);
 
-        $responses = (new Client($cluster))->transaction(['retry' => 1], static function ($tx) {
+        $responses = (new Client($cluster))->transaction(['retry' => 1], static function ($tx): void {
             $tx->get('foo');
         });
 
@@ -317,7 +317,7 @@ class ErrorCounterTest extends PredisTestCase
         $cluster->add($node);
 
         try {
-            (new Client($cluster))->transaction(static function ($tx) {
+            (new Client($cluster))->transaction(static function ($tx): void {
                 $tx->get('foo');
             });
             $this->fail('Expected an AbortedMultiExecException');
@@ -359,7 +359,7 @@ class ErrorCounterTest extends PredisTestCase
             });
 
         // The callback of a transaction runs while the transaction is being measured.
-        (new Client($connection))->transaction(function ($tx) use ($other) {
+        (new Client($connection))->transaction(function ($tx) use ($other): void {
             $other->get('foo');
             $tx->set('foo', 'bar');
         });
@@ -624,7 +624,7 @@ class ErrorCounterTest extends PredisTestCase
     {
         $counter = $this->createMock(CounterInterface::class);
         $counter->method('isEnabled')->willReturn(true);
-        $counter->method('add')->willReturnCallback(function ($amount, $attributes) {
+        $counter->method('add')->willReturnCallback(function ($amount, $attributes): void {
             $this->errors[] = $attributes;
         });
 

@@ -73,13 +73,13 @@ class OTelIntegrationTest extends PredisTestCase
             // Recorded as a failed operation.
         }
 
-        $client->pipeline(function ($pipeline) {
+        $client->pipeline(function ($pipeline): void {
             $pipeline->set('otel:counter', 1);
             $pipeline->incr('otel:counter');
             $pipeline->get('otel:counter');
         });
 
-        $client->transaction(function ($transaction) {
+        $client->transaction(function ($transaction): void {
             $transaction->incr('otel:counter');
         });
 
@@ -200,11 +200,11 @@ class OTelIntegrationTest extends PredisTestCase
         $billing->get('otel:string');
         $plain->echo('hello');
 
-        $orders->pipeline(function ($pipeline) {
+        $orders->pipeline(function ($pipeline): void {
             $pipeline->incr('otel:counter');
         });
 
-        $billing->transaction(function ($transaction) {
+        $billing->transaction(function ($transaction): void {
             $transaction->incr('otel:counter');
         });
 

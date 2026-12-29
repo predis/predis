@@ -161,7 +161,7 @@ class HIMPORT extends AbstractContainer
                 function () use ($command, $fieldset) {
                     return $this->executeSet($command, $fieldset);
                 },
-                function (Throwable $exception) use ($command, $fieldset) {
+                function (Throwable $exception) use ($command, $fieldset): void {
                     // Only HIMPORT's own "no such fieldset" is recovered and
                     // retried here; anything else the shared policy might catch
                     // (connection errors, other server errors) is left to its

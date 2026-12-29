@@ -127,7 +127,7 @@ class FireAndForgetTest extends PredisTestCase
 
         $pipeline = new FireAndForget(new Client($mockConnection));
 
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->ping();
             $pipe->ping();
             $pipe->ping();
@@ -177,7 +177,7 @@ class FireAndForgetTest extends PredisTestCase
 
         $pipeline = new FireAndForget(new Client($mockClusterConnection));
 
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->ping();
             $pipe->ping();
             $pipe->ping();
@@ -227,7 +227,7 @@ class FireAndForgetTest extends PredisTestCase
 
         $pipeline = new FireAndForget(new Client($mockReplicationConnection));
 
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->ping();
             $pipe->ping();
             $pipe->ping();
@@ -266,7 +266,7 @@ class FireAndForgetTest extends PredisTestCase
             ['replication' => 'predis']
         );
 
-        $results = $client->pipeline(static function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe): void {
             $pipe->set('foo', "bar\r\nbaz");
             $pipe->get('foo');
         });

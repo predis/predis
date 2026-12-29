@@ -86,13 +86,13 @@ do {
         // Expected: recorded as a failed operation.
     }
 
-    $client->pipeline(function ($pipeline) {
+    $client->pipeline(function ($pipeline): void {
         $pipeline->set('otel:counter', 1);
         $pipeline->incr('otel:counter');
         $pipeline->get('otel:counter');
     });
 
-    $client->transaction(function ($transaction) {
+    $client->transaction(function ($transaction): void {
         $transaction->incr('otel:counter');
     });
 

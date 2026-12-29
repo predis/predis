@@ -127,7 +127,7 @@ class XPENDING_Test extends PredisCommandTestCase
 
     private function assertSameExceptTime(array $expected, array $actual): void
     {
-        array_map(function ($expected, $actual) {
+        array_map(function ($expected, $actual): void {
             unset($expected[2], $actual[2]);
             $this->assertSame($expected, $actual);
         }, $expected, $actual);

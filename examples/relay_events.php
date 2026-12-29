@@ -26,7 +26,7 @@ $client->ping();
 
 // register `FLUSH*` callback
 $relay->onFlushed(
-    static function (Relay\Event $event) use (&$key) {
+    static function (Relay\Event $event) use (&$key): void {
         echo 'Redis was flushed, unsetting $key...' . PHP_EOL;
         $key = null;
     }
@@ -34,7 +34,7 @@ $relay->onFlushed(
 
 // register `INVALIDATE` callback
 $relay->onInvalidated(
-    static function (Relay\Event $event) use (&$key) {
+    static function (Relay\Event $event) use (&$key): void {
         if ($event->key === 'library') {
             echo "The `{$event->key}` key was invalidated, unsetting \$key..." . PHP_EOL;
             $key = null;

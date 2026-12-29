@@ -493,7 +493,7 @@ class OperationDurationTest extends PredisTestCase
         $cluster->useClusterSlots(false);
         $cluster->add($node);
 
-        (new Client($cluster))->transaction(function ($transaction) {
+        (new Client($cluster))->transaction(function ($transaction): void {
             $transaction->set('node:1001', 'x');
         });
 
@@ -531,7 +531,7 @@ class OperationDurationTest extends PredisTestCase
         $connection = $this->getMockConnection('tcp://127.0.0.1:6379');
         $connection->method('readResponse')->willReturnOnConsecutiveCalls(new Status('OK'), 'bar');
 
-        $responses = (new Client($connection))->pipeline(function ($pipe) {
+        $responses = (new Client($connection))->pipeline(function ($pipe): void {
             $pipe->set('foo', 'bar');
             $pipe->get('foo');
         });
@@ -565,7 +565,7 @@ class OperationDurationTest extends PredisTestCase
                 }
             });
 
-        $responses = (new Client($connection))->transaction(function ($tx) {
+        $responses = (new Client($connection))->transaction(function ($tx): void {
             $tx->set('foo', 'bar');
             $tx->get('foo');
         });
@@ -599,7 +599,7 @@ class OperationDurationTest extends PredisTestCase
                 }
             });
 
-        $responses = (new Client($connection))->transaction(['retry' => 2], function ($tx) {
+        $responses = (new Client($connection))->transaction(['retry' => 2], function ($tx): void {
             $tx->set('foo', 'bar');
         });
 
@@ -618,7 +618,7 @@ class OperationDurationTest extends PredisTestCase
     {
         $histogram = $this->createMock(HistogramInterface::class);
         $histogram->method('isEnabled')->willReturn($enabled);
-        $histogram->method('record')->willReturnCallback(function ($amount, $attributes) {
+        $histogram->method('record')->willReturnCallback(function ($amount, $attributes): void {
             $this->records[] = [$amount, $attributes];
         });
 

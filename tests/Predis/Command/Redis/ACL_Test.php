@@ -265,26 +265,26 @@ class ACL_Test extends PredisCommandTestCase
             $redis = $this->getClient(false);
             $this->assertEquals('OK', $redis->auth('testUser', ''));
 
-            $this->assertCommandDenied('ft.create', static function () use ($redis) {
+            $this->assertCommandDenied('ft.create', static function () use ($redis): void {
                 $redis->ftcreate('index', [new TextField('foo')]);
             });
             $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['search']));
             $this->assertEquals('OK', $redis->ftcreate('index', [new TextField('foo')]));
             $this->assertSame([0], $redis->ftsearch('index', '*'));
 
-            $this->assertCommandDenied('json.set', static function () use ($redis) {
+            $this->assertCommandDenied('json.set', static function () use ($redis): void {
                 $redis->jsonset('json', '$', '{"key":"value"}');
             });
             $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['json']));
             $this->assertEquals('OK', $redis->jsonset('json', '$', '{"key":"value"}'));
 
-            $this->assertCommandDenied('bf.add', static function () use ($redis) {
+            $this->assertCommandDenied('bf.add', static function () use ($redis): void {
                 $redis->bfadd('bloom', 'value');
             });
             $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['bloom']));
             $this->assertEquals(1, $redis->bfadd('bloom', 'value'));
 
-            $this->assertCommandDenied('ts.add', static function () use ($redis) {
+            $this->assertCommandDenied('ts.add', static function () use ($redis): void {
                 $redis->tsadd('timeseries', 1000, 0.01);
             });
             $this->assertEquals('OK', $admin->acl->setUser('testUser', ...$rules['timeseries']));

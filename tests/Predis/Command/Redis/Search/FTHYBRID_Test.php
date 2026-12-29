@@ -53,13 +53,13 @@ class FTHYBRID_Test extends PredisCommandTestCase
     {
         $command = $this->getCommand();
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
-                $config->buildScorerConfig(static function (ScorerConfig $scorerConfig) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
+                $config->buildScorerConfig(static function (ScorerConfig $scorerConfig): void {
                     $scorerConfig->type(ScorerConfig::TYPE_DISMAX);
                 })
                     ->query('*');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('vector', '$vector')
                     ->k(5)
@@ -105,14 +105,14 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 5);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red} @color:{green}')
-                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig) {
+                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig): void {
                         $scorerConfig->type(ScorerConfig::TYPE_TFIDF);
                     });
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config->vector('@embedding', '$vector');
             })
             ->params([
@@ -134,14 +134,14 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 5);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red} @color:{green}')
-                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig) {
+                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig): void {
                         $scorerConfig->type(ScorerConfig::TYPE_TFIDF);
                     });
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config->vector('@embedding', '$vector');
             })
             ->params([
@@ -164,11 +164,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 5);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red} @color:{green}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config->vector('@embedding', '$vector');
             })
             ->params([
@@ -195,11 +195,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 5);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red} @color:{green}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config->vector('@embedding', '$vector');
             })
             ->params([
@@ -227,17 +227,17 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery(KNNVectorSearchConfig::class, LinearCombineConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('shoes')
-                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig) {
+                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig): void {
                         $scorerConfig->type(ScorerConfig::TYPE_TFIDF);
                     });
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config->vector('@embedding', '$vector');
             })
-            ->buildCombineConfig(static function (LinearCombineConfig $config) {
+            ->buildCombineConfig(static function (LinearCombineConfig $config): void {
                 $config
                     ->alpha(1)
                     ->beta(0);
@@ -269,17 +269,17 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->assertEquals($expectedResultsTFIDF, $response['results']);
 
         $query = (new HybridSearchQuery(KNNVectorSearchConfig::class, LinearCombineConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('shoes')
-                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig) {
+                    ->buildScorerConfig(static function (ScorerConfig $scorerConfig): void {
                         $scorerConfig->type(ScorerConfig::TYPE_BM25);
                     });
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config->vector('@embedding', '$vector');
             })
-            ->buildCombineConfig(static function (LinearCombineConfig $config) {
+            ->buildCombineConfig(static function (LinearCombineConfig $config): void {
                 $config
                     ->alpha(1)
                     ->beta(0);
@@ -324,11 +324,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 5);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('shoes');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding-hnsw', '$vector')
                     ->k(3)
@@ -354,11 +354,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 5);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{missing}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector')
                     ->filter('@price:[15 16] @size:[10 11]');
@@ -390,12 +390,12 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('shoes')
                     ->as('search_score');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -427,11 +427,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('shoes');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding-hnsw', '$vector')
                     ->k(3)
@@ -467,19 +467,19 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis);
 
         $query = (new HybridSearchQuery(KNNVectorSearchConfig::class, LinearCombineConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('shoes')
                     ->as('search_score');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding-hnsw', '$vector')
                     ->k(3)
                     ->ef(1)
                     ->as('vsim_score');
             })
-            ->buildCombineConfig(static function (LinearCombineConfig $config) {
+            ->buildCombineConfig(static function (LinearCombineConfig $config): void {
                 $config
                     ->alpha(0.5)
                     ->beta(0.5)
@@ -524,19 +524,19 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis);
 
         $query = (new HybridSearchQuery(KNNVectorSearchConfig::class, LinearCombineConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('shoes')
                     ->as('search_score');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding-hnsw', '$vector')
                     ->k(3)
                     ->ef(1)
                     ->as('vsim_score');
             })
-            ->buildCombineConfig(static function (LinearCombineConfig $config) {
+            ->buildCombineConfig(static function (LinearCombineConfig $config): void {
                 $config
                     ->alpha(0.5)
                     ->beta(0.5)
@@ -568,11 +568,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{none}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector')
                     ->k(3);
@@ -591,11 +591,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->assertEquals($expected_results, $response['results']);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{none}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding-hnsw', '$vector')
                     ->k(3)
@@ -636,11 +636,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery(RangeVectorSearchConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{none}');
             })
-            ->buildVectorSearchConfig(static function (RangeVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (RangeVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -659,11 +659,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->assertEquals($expected_results, $response['results']);
 
         $query = (new HybridSearchQuery(RangeVectorSearchConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{none}');
             })
-            ->buildVectorSearchConfig(static function (RangeVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (RangeVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding-hnsw', '$vector')
                     ->radius(2)
@@ -705,15 +705,15 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery(KNNVectorSearchConfig::class, LinearCombineConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
-            ->buildCombineConfig(static function (LinearCombineConfig $config) {
+            ->buildCombineConfig(static function (LinearCombineConfig $config): void {
                 $config
                     ->alpha(0.5)
                     ->beta(0.5);
@@ -733,15 +733,15 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->assertEquals($expected_results, $response['results']);
 
         $query = (new HybridSearchQuery(KNNVectorSearchConfig::class, RRFCombineConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
-            ->buildCombineConfig(static function (RRFCombineConfig $config) {
+            ->buildCombineConfig(static function (RRFCombineConfig $config): void {
                 $config
                     ->window(3)
                     ->rrfConstant(0.5);
@@ -774,15 +774,15 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery(KNNVectorSearchConfig::class, LinearCombineConfig::class))
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red|green|black}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
-            ->buildCombineConfig(static function (LinearCombineConfig $config) {
+            ->buildCombineConfig(static function (LinearCombineConfig $config): void {
                 $config
                     ->alpha(0.5)
                     ->beta(0.5);
@@ -818,11 +818,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -877,11 +877,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red|green|black}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -913,11 +913,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 5);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{$color_criteria}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -969,11 +969,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red|green}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -1035,11 +1035,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red|green}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -1113,11 +1113,11 @@ class FTHYBRID_Test extends PredisCommandTestCase
         $this->generateData($redis, 10);
 
         $query = (new HybridSearchQuery())
-            ->buildSearchConfig(static function (SearchConfig $config) {
+            ->buildSearchConfig(static function (SearchConfig $config): void {
                 $config
                     ->query('@color:{red|green}');
             })
-            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config) {
+            ->buildVectorSearchConfig(static function (KNNVectorSearchConfig $config): void {
                 $config
                     ->vector('@embedding', '$vector');
             })
@@ -1169,7 +1169,7 @@ class FTHYBRID_Test extends PredisCommandTestCase
             $mergedItems = array_merge($mergedItems, $items);
         }
 
-        $client->pipeline(static function (ClientContextInterface $pipe) use ($mergedItems) {
+        $client->pipeline(static function (ClientContextInterface $pipe) use ($mergedItems): void {
             for ($i = 0; $i < count($mergedItems); ++$i) {
                 [$vec, $description] = $mergedItems[$i];
 

@@ -270,7 +270,7 @@ class NodeConnectionStrategyTest extends TestCase
         $this->mockConnection
             ->expects($this->once())
             ->method('disconnect')
-            ->willReturnCallback(function () {
+            ->willReturnCallback(function (): void {
                 $this->connected = false;
             });
 
@@ -328,7 +328,7 @@ class NodeConnectionStrategyTest extends TestCase
         $this->mockConnection
             ->expects($this->once())
             ->method('disconnect')
-            ->willReturnCallback(function () {
+            ->willReturnCallback(function (): void {
                 $this->connected = false;
             });
 
@@ -376,7 +376,7 @@ class NodeConnectionStrategyTest extends TestCase
         $this->mockConnection
             ->expects($closed ? $this->once() : $this->never())
             ->method('disconnect')
-            ->willReturnCallback(function () {
+            ->willReturnCallback(function (): void {
                 $this->connected = false;
             });
 

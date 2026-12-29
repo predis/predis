@@ -19,10 +19,10 @@ $client = new Predis\Client(
 
 // Relay dispatches messages through a blocking callback instead of an iterator.
 $callbacks = [
-    'notifications' => static function ($payload, $relay) {
+    'notifications' => static function ($payload, $relay): void {
         echo "Notification: {$payload}", PHP_EOL;
     },
-    'control_channel' => static function ($payload, $relay) {
+    'control_channel' => static function ($payload, $relay): void {
         if ($payload === 'quit_loop') {
             // Unsubscribe from all channels to return from the dispatch loop.
             $relay->unsubscribe();
@@ -30,7 +30,7 @@ $callbacks = [
     },
 ];
 
-$dispatch = static function ($message, $relay) use ($callbacks) {
+$dispatch = static function ($message, $relay) use ($callbacks): void {
     if ($message->kind === 'message' && isset($callbacks[$message->channel])) {
         $callbacks[$message->channel]($message->payload, $relay);
     }

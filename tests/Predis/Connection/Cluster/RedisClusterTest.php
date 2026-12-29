@@ -210,7 +210,7 @@ class RedisClusterTest extends PredisTestCase
         $connection1
             ->expects($this->once())
             ->method('connect')
-            ->willReturnCallback(static function () use (&$connect1) {
+            ->willReturnCallback(static function () use (&$connect1): void {
                 $connect1 = true;
             });
         $connection1
@@ -224,7 +224,7 @@ class RedisClusterTest extends PredisTestCase
         $connection2
             ->expects($this->once())
             ->method('connect')
-            ->willReturnCallback(static function () use (&$connect2) {
+            ->willReturnCallback(static function () use (&$connect2): void {
                 $connect2 = true;
             });
         $connection2

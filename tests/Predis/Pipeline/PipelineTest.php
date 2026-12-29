@@ -399,7 +399,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $this->assertSame([$pong], $pipeline->execute(static function (Pipeline $pipe) {
+        $this->assertSame([$pong], $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->ping();
         }));
     }
@@ -429,7 +429,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($connection, ['exceptions' => false]));
 
-        $this->assertSame([$readOnly], $pipeline->execute(static function (Pipeline $pipe) {
+        $this->assertSame([$readOnly], $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
         }));
     }
@@ -442,7 +442,7 @@ class PipelineTest extends PredisTestCase
         $test = $this;
         $pipeline = new Pipeline(new Client());
 
-        $callable = static function (Pipeline $pipe) use ($test, $pipeline) {
+        $callable = static function (Pipeline $pipe) use ($test, $pipeline): void {
             $test->assertSame($pipeline, $pipe);
             $pipe->flushPipeline(false);
         };
@@ -472,7 +472,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client());
 
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->execute();
         });
     }
@@ -515,7 +515,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->echo('one');
             $pipe->echo('two');
             $pipe->echo('three');
@@ -544,7 +544,7 @@ class PipelineTest extends PredisTestCase
         $pipeline = new Pipeline(new Client($connection));
 
         try {
-            $responses = $pipeline->execute(static function (Pipeline $pipe) {
+            $responses = $pipeline->execute(static function (Pipeline $pipe): void {
                 $pipe->echo('one');
                 $pipe->echo('two');
                 throw new ClientException('TEST');
@@ -601,7 +601,7 @@ class PipelineTest extends PredisTestCase
         $connection = new StreamConnection($parameters, $mockStreamFactory);
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->ping();
             $pipe->ping();
             $pipe->ping();
@@ -659,7 +659,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
@@ -738,7 +738,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
@@ -812,7 +812,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
@@ -938,7 +938,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($cluster));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key1', 'v1');
             $pipe->set('key2', 'v2');
         });
@@ -992,13 +992,13 @@ class PipelineTest extends PredisTestCase
         $connection
             ->expects($this->once())
             ->method('disconnect')
-            ->willReturnCallback(static function () use (&$events) {
+            ->willReturnCallback(static function () use (&$events): void {
                 $events[] = 'disconnect';
             });
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
         });
@@ -1041,7 +1041,7 @@ class PipelineTest extends PredisTestCase
         $connection = new StreamConnection($parameters, $mockStreamFactory);
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
         });
 
@@ -1098,7 +1098,7 @@ class PipelineTest extends PredisTestCase
 
         $pipeline = new Pipeline(new Client($connection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
             $pipe->set('key', 'value');
@@ -1163,7 +1163,7 @@ class PipelineTest extends PredisTestCase
     {
         $client = $this->getClient();
 
-        $results = $client->pipeline(static function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe): void {
             $pipe->set('foo', 'bar');
             $pipe->get('foo');
         });
@@ -1180,7 +1180,7 @@ class PipelineTest extends PredisTestCase
         $oob = null;
         $client = $this->getClient();
 
-        $results = $client->pipeline(static function (Pipeline $pipe) use (&$oob) {
+        $results = $client->pipeline(static function (Pipeline $pipe) use (&$oob): void {
             $pipe->set('foo', 'bar');
             $oob = $pipe->getClient()->echo('oob message');
             $pipe->get('foo');
@@ -1201,7 +1201,7 @@ class PipelineTest extends PredisTestCase
         $client = $this->getClient();
 
         try {
-            $client->pipeline(static function (Pipeline $pipe) {
+            $client->pipeline(static function (Pipeline $pipe): void {
                 $pipe->set('foo', 'bar');
                 throw new ClientException('TEST');
             });
@@ -1224,7 +1224,7 @@ class PipelineTest extends PredisTestCase
         $client = $this->getClient();
 
         try {
-            $client->pipeline(static function (Pipeline $pipe) {
+            $client->pipeline(static function (Pipeline $pipe): void {
                 $pipe->set('foo', 'bar');
                 // LPUSH on a string key fails, but won't stop
                 // the pipeline to send the commands.
@@ -1247,7 +1247,7 @@ class PipelineTest extends PredisTestCase
     {
         $client = $this->getClient([], ['exceptions' => false]);
 
-        $results = $client->pipeline(static function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe): void {
             $pipe->set('foo', 'bar');
             $pipe->lpush('foo', 'bar'); // LPUSH on a string key fails.
             $pipe->get('foo');
@@ -1268,7 +1268,7 @@ class PipelineTest extends PredisTestCase
     {
         $client = $this->getClient();
 
-        $results = $client->pipeline(static function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe): void {
             $pipe->set('foo', 'bar');
             $pipe->set('bar', 'foo');
             $pipe->set('baz', 'baz');
@@ -1304,7 +1304,7 @@ class PipelineTest extends PredisTestCase
 
         $this->expectException(TimeoutException::class);
 
-        $client->pipeline(static function (Pipeline $pipe) use (&$retries) {
+        $client->pipeline(static function (Pipeline $pipe) use (&$retries): void {
             $pipe->incr('test_key');
             $pipe->blpop('foo', 3);
         });
@@ -1330,7 +1330,7 @@ class PipelineTest extends PredisTestCase
 
         $this->expectException(TimeoutException::class);
 
-        $client->pipeline(static function (Pipeline $pipe) use (&$retries) {
+        $client->pipeline(static function (Pipeline $pipe) use (&$retries): void {
             ++$retries;
             $pipe->blpop('foo', 3);
         });
@@ -1349,7 +1349,7 @@ class PipelineTest extends PredisTestCase
             ['replication' => 'predis']
         );
 
-        $results = $client->pipeline(static function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe): void {
             $pipe->set('foo', "bar\r\nbaz");
             $pipe->get('foo');
         });
