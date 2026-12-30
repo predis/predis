@@ -91,6 +91,24 @@ class SlotMapTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testSetSlotsCompactsAdjacentRangesButKeepsGaps(): void
+    {
+        $map = new SlotMap();
+        $map->setSlots(1, 2, 'a');
+        $map->setSlots(4, 5, 'a');
+        $map->setSlots(6, 7, 'a');
+        $map->setSlots(8, 9, 'b');
+
+        $this->assertEquals([
+            new SlotRange(1, 2, 'a'),
+            new SlotRange(4, 7, 'a'),
+            new SlotRange(8, 9, 'b'),
+        ], $map->getSlotRanges());
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testSetSlotsOverwritesSlotRange(): void
     {
         $slotmap = new SlotMap();

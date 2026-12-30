@@ -136,6 +136,17 @@ class SlotMap implements ArrayAccess, IteratorAggregate, Countable
 
         $targetSlotRange = new SlotRange($first, $last, (string) $connection);
 
+        // A range after the tail only needs compacting if it extends the same node.
+        $tail = $this->slotRanges[count($this->slotRanges) - 1] ?? null;
+        if (static::class === self::class && $tail && $targetSlotRange->getStart() > $tail->getEnd()) {
+            $adjacent = $targetSlotRange->getStart() === $tail->getEnd() + 1;
+            if (!$adjacent || $targetSlotRange->getConnection() !== $tail->getConnection()) {
+                $this->slotRanges[] = $targetSlotRange;
+
+                return;
+            }
+        }
+
         // Get gaps of slot ranges list.
         $gaps = $this->getGaps($this->slotRanges);
 
