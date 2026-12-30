@@ -62,6 +62,7 @@ abstract class ClusterStrategy implements StrategyInterface
             'DUMP' => $getKeyFromFirstArgument,
             'RESTORE' => $getKeyFromFirstArgument,
             'OBJECT' => [$this, 'getKeyFromObjectCommand'],
+            'MEMORY' => [$this, 'getKeyFromObjectCommand'],
             'FLUSHDB' => [$this, 'getFakeKey'],
 
             /* commands operating on string values */
@@ -108,6 +109,7 @@ abstract class ClusterStrategy implements StrategyInterface
             'LMOVEM' => [$this, 'getKeyFromFirstTwoKeys'],
             'LMPOP' => [$this, 'getKeyFromNumkeysCommands'],
             'LPOP' => $getKeyFromFirstArgument,
+            'LPOS' => $getKeyFromFirstArgument,
             'RPOP' => $getKeyFromFirstArgument,
             'RPOPLPUSH' => $getKeyFromAllArguments,
             'BLMOVE' => [$this, 'getKeyFromFirstTwoKeys'],
@@ -278,6 +280,7 @@ abstract class ClusterStrategy implements StrategyInterface
             'VEMB' => $getKeyFromFirstArgument,
             'VGETATTR' => $getKeyFromFirstArgument,
             'VINFO' => $getKeyFromFirstArgument,
+            'VISMEMBER' => $getKeyFromFirstArgument,
             'VLINKS' => $getKeyFromFirstArgument,
             'VRANDMEMBER' => $getKeyFromFirstArgument,
             'VRANGE' => $getKeyFromFirstArgument,
@@ -416,6 +419,8 @@ abstract class ClusterStrategy implements StrategyInterface
             'GEOSEARCHSTORE' => [$this, 'getKeyFromFirstTwoKeys'],
             'GEORADIUS' => [$this, 'getKeyFromGeoradiusCommands'],
             'GEORADIUSBYMEMBER' => [$this, 'getKeyFromGeoradiusCommands'],
+            'GEORADIUS_RO' => $getKeyFromFirstArgument,
+            'GEORADIUSBYMEMBER_RO' => $getKeyFromFirstArgument,
 
             /* sharded pubsub */
             'SSUBSCRIBE' => $getKeyFromAllArguments,
@@ -571,7 +576,7 @@ abstract class ClusterStrategy implements StrategyInterface
 
     /**
      * Extracts the key from commands where it follows a subcommand (e.g. OBJECT
-     * ENCODING and JSON.DEBUG MEMORY).
+     * ENCODING, MEMORY USAGE and JSON.DEBUG MEMORY).
      *
      * @param CommandInterface $command Command instance.
      *
