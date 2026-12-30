@@ -1333,6 +1333,27 @@ class SentinelReplicationTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testReadChecksMasterRoleWhenReconnectingAfterAWrite(): void
+    {
+        $master = $this->getMockConnection('tcp://127.0.0.1:6381?role=master');
+        $master->method('isConnected')->willReturnOnConsecutiveCalls(true, false);
+        $master->expects($this->once())
+            ->method('executeCommand')
+            ->with($this->isRedisCommand('ROLE'))
+            ->willReturn(['slave', '127.0.0.1', 6382, 'connected', 3167038]);
+
+        $replication = $this->getReplicationConnection('svc', []);
+        $replication->add($master);
+        $replication->add($this->getMockConnection('tcp://127.0.0.1:6382?role=slave'));
+        $replication->getConnectionByCommand(Command\RawCommand::create('set', 'key', 'value'));
+
+        $this->expectException(Replication\RoleException::class);
+        $replication->getConnectionByCommand(Command\RawCommand::create('get', 'key'));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testGetConnectionByCommandThrowsExceptionOnNodeRoleMismatch(): void
     {
         $this->expectException('Predis\Replication\RoleException');
