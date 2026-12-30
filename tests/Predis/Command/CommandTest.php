@@ -196,6 +196,21 @@ class CommandTest extends PredisTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testSerializeCommandWithLargeBinaryArguments(): void
+    {
+        $command = new MGET();
+        $key = str_repeat("a\0\r\n", 1024);
+        $command->setArguments([$key, 'foo', $key . 'x']);
+
+        $this->assertSame(
+            "*4\r\n\$4\r\nMGET\r\n\$4096\r\n{$key}\r\n\$3\r\nfoo\r\n\$4097\r\n{$key}x\r\n",
+            $command->serializeCommand()
+        );
+    }
+
+    /**
      * @dataProvider deserializeCommandProvider
      * @group disconnected
      */
