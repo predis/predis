@@ -347,19 +347,17 @@ class StreamConnection extends AbstractConnection
                 return $data;
 
             case Resp2Strategy::TYPE_BULK_STRING:
-                $bulkData = $this->readByChunks($stream, $parsedData['value']);
-
-                return substr($bulkData, 0, -2);
+                return $this->readByChunks($stream, $parsedData['value']);
 
             case Resp3Strategy::TYPE_VERBATIM_STRING:
                 $bulkData = $this->readByChunks($stream, $parsedData['value']);
 
-                return substr($bulkData, $parsedData['offset'], -2);
+                return substr($bulkData, $parsedData['offset']);
 
             case Resp3Strategy::TYPE_BLOB_ERROR:
                 $errorMessage = $this->readByChunks($stream, $parsedData['value']);
 
-                return new Error(substr($errorMessage, 0, -2));
+                return new Error($errorMessage);
 
             case Resp3Strategy::TYPE_MAP:
                 $data = [];
@@ -408,7 +406,7 @@ class StreamConnection extends AbstractConnection
     }
 
     /**
-     * Reads given resource split on chunks with given size.
+     * Reads the payload in chunks and consumes its trailing CRLF.
      *
      * @param  StreamInterface        $stream
      * @param  int                    $chunkSize
@@ -418,17 +416,18 @@ class StreamConnection extends AbstractConnection
     private function readByChunks(StreamInterface $stream, int $chunkSize): string
     {
         $string = '';
-        $bytesLeft = ($chunkSize += 2);
+        $bytesLeft = $chunkSize + 2;
 
         do {
             try {
                 $chunk = $stream->read(min($bytesLeft, 4096));
+                $bytesLeft -= strlen($chunk);
+
+                // The final CR and LF may arrive in separate reads.
+                $string .= $bytesLeft < 2 ? substr($chunk, 0, $bytesLeft - 2) : $chunk;
             } catch (RuntimeException $e) {
                 $this->onStreamError($e, 'Error while reading bytes from the server.');
             }
-
-            $string .= $chunk; // @phpstan-ignore-line
-            $bytesLeft = $chunkSize - strlen($string);
         } while ($bytesLeft > 0);
 
         return $string;
