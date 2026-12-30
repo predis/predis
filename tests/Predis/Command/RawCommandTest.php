@@ -165,6 +165,20 @@ class RawCommandTest extends PredisTestCase
     }
 
     /**
+     * @group disconnected
+     */
+    public function testSerializeCommandWithLargeBinaryArgument(): void
+    {
+        $value = str_repeat("a\0\r\n", 16384);
+        $command = new RawCommand('SET', ['key', $value]);
+
+        $this->assertSame(
+            "*3\r\n\$3\r\nSET\r\n\$3\r\nkey\r\n\$65536\r\n{$value}\r\n",
+            $command->serializeCommand()
+        );
+    }
+
+    /**
      * @dataProvider deserializeCommandProvider
      * @group disconnected
      */

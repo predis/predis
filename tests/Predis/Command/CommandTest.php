@@ -22,6 +22,7 @@ use Predis\Command\Redis\Search\FTAGGREGATE;
 use Predis\Command\Redis\Search\FTEXPLAIN;
 use Predis\Command\Redis\Search\FTSEARCH;
 use Predis\Command\Redis\Search\FTSPELLCHECK;
+use Predis\Command\Redis\SET;
 use Predis\Command\Redis\TDigest\TDIGESTADD;
 use Predis\Command\Redis\TimeSeries\TSGET;
 use Predis\Command\Redis\TopK\TOPKQUERY;
@@ -191,6 +192,21 @@ class CommandTest extends PredisTestCase
 
         $this->assertSame(
             "*3\r\n\$4\r\nTest\r\n\$3\r\nfoo\r\n\$3\r\nbar\r\n",
+            $command->serializeCommand()
+        );
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testSerializeCommandWithLargeBinaryArgument(): void
+    {
+        $value = str_repeat("a\0\r\n", 16384);
+        $command = new SET();
+        $command->setArguments(['key', $value]);
+
+        $this->assertSame(
+            "*3\r\n\$3\r\nSET\r\n\$3\r\nkey\r\n\$65536\r\n{$value}\r\n",
             $command->serializeCommand()
         );
     }
