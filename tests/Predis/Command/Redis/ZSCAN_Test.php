@@ -94,6 +94,19 @@ class ZSCAN_Test extends PredisCommandTestCase
     /**
      * @group disconnected
      */
+    public function testParseResponseWithInfiniteScores(): void
+    {
+        $raw = ['0', ['member:1', '-inf', 'member:2', '1e+308', 'member:3', 'inf']];
+        $expected = ['0', ['member:1' => -INF, 'member:2' => 1e+308, 'member:3' => INF]];
+
+        $command = $this->getCommand();
+
+        $this->assertSame($expected, $command->parseResponse($raw));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testPrefixKeys(): void
     {
         /** @var PrefixableCommand $command */
@@ -144,6 +157,21 @@ class ZSCAN_Test extends PredisCommandTestCase
         $this->assertSame('0', $response[0]);
         $this->assertSame($expectedMembers, array_keys($response[1]));
         $this->assertSame($expectedScores, array_values($response[1]));
+    }
+
+    /**
+     * @group connected
+     * @requiresRedisVersion >= 6.0.0
+     */
+    public function testScanWithInfiniteScores(): void
+    {
+        $expected = ['low' => -INF, 'mid' => 1.5, 'high' => INF];
+
+        foreach ([$this->getClient(), $this->getResp3Client()] as $redis) {
+            $redis->zadd('key', '-inf', 'low', 1.5, 'mid', '+inf', 'high');
+
+            $this->assertSame(['0', $expected], $redis->zscan('key', 0));
+        }
     }
 
     /**

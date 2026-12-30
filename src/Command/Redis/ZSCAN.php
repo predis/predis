@@ -75,7 +75,16 @@ class ZSCAN extends RedisCommand
             $result = [];
 
             for ($i = 0; $i < count($members); ++$i) {
-                $result[$members[$i]] = (float) $members[++$i];
+                $member = $members[$i];
+                $score = $members[++$i];
+
+                if ('inf' === $score) {
+                    $score = INF;
+                } elseif ('-inf' === $score) {
+                    $score = -INF;
+                }
+
+                $result[$member] = (float) $score;
             }
 
             $data[1] = $result;
