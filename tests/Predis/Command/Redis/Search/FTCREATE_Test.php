@@ -300,6 +300,10 @@ class FTCREATE_Test extends PredisCommandTestCase
     public function argumentsProvider(): array
     {
         return [
+            'keyed fields with options' => [
+                ['products', ['name' => new TextField('title'), 'cost' => new NumericField('price')], (new CreateArguments())->on('HASH')],
+                ['products', 'ON', 'HASH', 'SCHEMA', 'title', 'TEXT', 'price', 'NUMERIC'],
+            ],
             'without arguments' => [
                 ['index', [new TextField('field_name')]],
                 ['index', 'SCHEMA', 'field_name', 'TEXT'],

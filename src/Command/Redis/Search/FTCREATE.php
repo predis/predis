@@ -32,16 +32,15 @@ class FTCREATE extends RedisCommand
         [$index, $schema] = $arguments;
         $commandArguments = (!empty($arguments[2])) ? $arguments[2]->toArray() : [];
 
-        $schema = array_reduce($schema, static function (array $carry, FieldInterface $field) {
-            return array_merge($carry, $field->toArray());
-        }, []);
-
-        array_unshift($schema, 'SCHEMA');
+        $fields = array_map(static function (FieldInterface $field): array {
+            return $field->toArray();
+        }, $schema);
 
         parent::setArguments(array_merge(
             [$index],
             $commandArguments,
-            $schema
+            ['SCHEMA'],
+            ...array_values($fields)
         ));
     }
 
