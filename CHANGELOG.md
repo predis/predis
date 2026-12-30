@@ -4,6 +4,7 @@
 ### Fixed
 - Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)
 - Fixed `ZMPOP` and `BZMPOP` leaving out members with a score of 0
+- Fixed `MasterSlaveReplication` not falling back to another node when a replica is unreachable or times out (#1843)
 
 ## v3.9.0 (2026-12-28)
 ### Added

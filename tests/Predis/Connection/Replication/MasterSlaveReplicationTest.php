@@ -17,12 +17,16 @@ use Predis\Client;
 use Predis\Command;
 use Predis\Connection;
 use Predis\Connection\Parameters;
+use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Connection\Resource\StreamFactoryInterface;
 use Predis\Connection\StreamConnection;
+use Predis\PredisException;
 use Predis\Replication\ReplicationStrategy;
 use Predis\Response;
 use Predis\Retry\Retry;
 use Predis\Retry\Strategy\ExponentialBackoff;
+use Predis\Retry\Strategy\NoBackoff;
+use Predis\TimeoutException;
 use PredisTestCase;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -809,6 +813,74 @@ class MasterSlaveReplicationTest extends PredisTestCase
         $this->assertSame(1, $response);
         $this->assertNull($replication->getConnectionById('127.0.0.1:6380'));
         $this->assertNull($replication->getConnectionById('127.0.0.1:6381'));
+    }
+
+    /**
+     * @group disconnected
+     * @dataProvider connectionFailuresProvider
+     */
+    public function testDiscardsFailingSlaveAndExecutesReadOnlyCommandOnMaster(string $failure, bool $withRetry): void
+    {
+        $cmdExists = Command\RawCommand::create('EXISTS', 'key');
+        $parameters = $withRetry ? ['retry' => new Retry(new NoBackoff(), 1)] : [];
+
+        $master = $this->getMockConnection(['role' => 'master'] + $parameters);
+        $master
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($cmdExists)
+            ->willReturn(1);
+
+        $slave = $this->getMockConnection(['port' => 6380, 'role' => 'slave'] + $parameters);
+        $slave
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($cmdExists)
+            ->willThrowException($this->createConnectionFailure($failure, $slave));
+        $slave
+            ->expects($this->once())
+            ->method('disconnect');
+
+        $replication = new MasterSlaveReplication();
+        $replication->add($master);
+        $replication->add($slave);
+
+        $this->assertSame(1, $replication->executeCommand($cmdExists));
+        $this->assertSame([], $replication->getSlaves());
+        $this->assertSame($master, $replication->getCurrent());
+    }
+
+    public function connectionFailuresProvider(): array
+    {
+        return [
+            'connection error' => [Connection\ConnectionException::class, false],
+            'connection error, with retries' => [Connection\ConnectionException::class, true],
+            'connection refused' => [StreamInitException::class, false],
+            'connection refused, with retries' => [StreamInitException::class, true],
+            'timeout' => [TimeoutException::class, false],
+            'timeout, with retries' => [TimeoutException::class, true],
+        ];
+    }
+
+    /**
+     * @group disconnected
+     * @testWith ["Predis\\Connection\\Resource\\Exception\\StreamInitException"]
+     *           ["Predis\\TimeoutException"]
+     */
+    public function testThrowsFailureOfLastSlaveWithoutMaster(string $failure): void
+    {
+        $slave = $this->getMockConnection('tcp://127.0.0.1:6380?role=slave');
+        $slave
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willThrowException($this->createConnectionFailure($failure, $slave));
+
+        $replication = new MasterSlaveReplication();
+        $replication->add($slave);
+
+        $this->expectException($failure);
+
+        $replication->executeCommand(Command\RawCommand::create('EXISTS', 'key'));
     }
 
     /**
@@ -1673,6 +1745,107 @@ repl_backlog_histlen:12978
 
     /**
      * @group disconnected
+     * @testWith ["Predis\\Connection\\Resource\\Exception\\StreamInitException"]
+     *           ["Predis\\TimeoutException"]
+     */
+    public function testUsesMasterWhenAutomaticDiscoveryStillListsUnreachableSlave(string $failure): void
+    {
+        $cmdExists = Command\RawCommand::create('EXISTS', 'key');
+
+        // The INFO response of the master lists 127.0.0.1:6382 and 127.0.0.1:6383
+        $master = $this->getMockConnection('tcp://127.0.0.1:6381?role=master');
+        $master
+            ->expects($this->exactly(2))
+            ->method('executeCommand')
+            ->willReturnOnConsecutiveCalls($this->getMasterInfoResponse(), 1);
+
+        $slave = $this->getMockConnection('tcp://127.0.0.1:6382?role=slave');
+        $slave
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->with($cmdExists)
+            ->willThrowException($this->createConnectionFailure($failure, $slave));
+
+        $created = [];
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($this->getDiscoveryConnectionFactory($created));
+        $replication->setAutoDiscovery(true);
+        $replication->add($master);
+        $replication->add($slave);
+
+        $this->assertSame(1, $replication->executeCommand($cmdExists));
+        $this->assertSame($master, $replication->getCurrent());
+        $this->assertCount(2, $replication->getSlaves());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testKeepsUsingSlavesAfterLostConnectionWithAutomaticDiscovery(): void
+    {
+        $master = $this->getMockConnection('tcp://127.0.0.1:6381?role=master');
+        $master
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willReturn($this->getMasterInfoResponse());
+
+        $slave = $this->getMockConnection('tcp://127.0.0.1:6382?role=slave');
+        $slave
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willThrowException(new Connection\ConnectionException($slave));
+
+        $created = [];
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($this->getDiscoveryConnectionFactory($created));
+        $replication->setAutoDiscovery(true);
+        $replication->add($master);
+        $replication->add($slave);
+
+        $replication->executeCommand(Command\RawCommand::create('EXISTS', 'key'));
+
+        $this->assertContains($replication->getCurrent(), $replication->getSlaves());
+    }
+
+    /**
+     * @group disconnected
+     * @testWith ["Predis\\Connection\\Resource\\Exception\\StreamInitException"]
+     *           ["Predis\\TimeoutException"]
+     */
+    public function testDoesNotReplaceUnreachableMasterWithAutomaticDiscovery(string $failure): void
+    {
+        $master = $this->getMockConnection('tcp://127.0.0.1:6381?role=master');
+        $master
+            ->expects($this->once())
+            ->method('executeCommand')
+            ->willThrowException($this->createConnectionFailure($failure, $master));
+
+        $slave = $this->getMockConnection('tcp://127.0.0.1:6382?role=slave');
+        $slave
+            ->expects($this->never())
+            ->method('executeCommand');
+
+        $created = [];
+        $replication = new MasterSlaveReplication();
+        $replication->setConnectionFactory($this->getDiscoveryConnectionFactory($created));
+        $replication->setAutoDiscovery(true);
+        $replication->add($master);
+        $replication->add($slave);
+
+        try {
+            $replication->executeCommand(Command\RawCommand::create('INCR', 'key'));
+            $this->fail('The failure of the master was not thrown');
+        } catch (PredisException $exception) {
+            $this->assertInstanceOf($failure, $exception);
+        }
+
+        $this->assertSame($master, $replication->getMaster());
+        $this->assertSame([$slave], $replication->getSlaves());
+        $this->assertSame([], $created);
+    }
+
+    /**
+     * @group disconnected
      */
     public function testExposesReplicationStrategy(): void
     {
@@ -1869,6 +2042,11 @@ repl_backlog_histlen:12978
             'OK',
             $replication->executeCommand(Command\RawCommand::create('SET', 1001))
         );
+    }
+
+    private function createConnectionFailure(string $class, Connection\NodeConnectionInterface $connection): PredisException
+    {
+        return $class === StreamInitException::class ? new $class() : new $class($connection);
     }
 
     /**
