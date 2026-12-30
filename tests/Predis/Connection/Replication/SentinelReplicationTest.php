@@ -2570,7 +2570,7 @@ class SentinelReplicationTest extends PredisTestCase
             ->expects($this->exactly(7))
             ->method('read')
             ->withAnyParameters()
-            ->willReturnOnConsecutiveCalls("*1\r\n", "$5\r\n", "master\r\n", "*1\r\n", "$5\r\n", "master\r\n", "+OK\r\n");
+            ->willReturnOnConsecutiveCalls("*1\r\n", "$6\r\n", "master\r\n", "*1\r\n", "$6\r\n", "master\r\n", "+OK\r\n");
 
         $mockStreamFactory
             ->expects($this->exactly(4))

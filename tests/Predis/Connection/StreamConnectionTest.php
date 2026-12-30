@@ -794,6 +794,24 @@ class StreamConnectionTest extends PredisConnectionTestCase
                 ["$6\r\nfoobar\r\n", "foobar\r\n"],
                 'foobar',
             ],
+            'empty_bulk_string' => [
+                2,
+                [[-1], [2]],
+                ["$0\r\n", "\r\n"],
+                '',
+            ],
+            'bulk_string_with_split_terminator' => [
+                4,
+                [[-1], [6], [3], [1]],
+                ["$4\r\n", "a\x00\r", "\n\r", "\n"],
+                "a\x00\r\n",
+            ],
+            'bulk_string_with_separate_terminator' => [
+                3,
+                [[-1], [4096], [2]],
+                ["$4096\r\n", str_repeat('x', 4096), "\r\n"],
+                str_repeat('x', 4096),
+            ],
             'array' => [
                 5,
                 [[-1], [-1], [5], [-1], [5]],
