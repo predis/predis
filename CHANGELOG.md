@@ -7,6 +7,8 @@
 ### Fixed
 - Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)
 - Fixed `ZMPOP` and `BZMPOP` leaving out members with a score of 0
+- Fixed `SCAN` ignoring the `TYPE` option
+- Fixed `SCAN`, `HSCAN`, `SSCAN` and `ZSCAN` ignoring the `MATCH` option when the pattern is `0`
 
 ## v3.9.0 (2026-12-28)
 ### Added

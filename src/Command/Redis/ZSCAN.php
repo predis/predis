@@ -52,7 +52,7 @@ class ZSCAN extends RedisCommand
         $options = array_change_key_case($options, CASE_UPPER);
         $normalized = [];
 
-        if (!empty($options['MATCH'])) {
+        if (strlen(strval($options['MATCH'] ?? '')) > 0) {
             $normalized[] = 'MATCH';
             $normalized[] = $options['MATCH'];
         }
