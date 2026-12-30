@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+### Added
+- Added `MEMORY USAGE`, `LPOS`, `VISMEMBER`, `GEORADIUS_RO` and `GEORADIUSBYMEMBER_RO` commands to ClusterStrategy
+
 ### Fixed
 - Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)
 - Fixed `ZMPOP` and `BZMPOP` leaving out members with a score of 0
