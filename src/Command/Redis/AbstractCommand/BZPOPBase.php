@@ -32,6 +32,10 @@ abstract class BZPOPBase extends RedisCommand
 
     public function parseResponse($data)
     {
+        if (null === $data) {
+            return [null];
+        }
+
         $key = array_shift($data);
 
         if (null === $key) {

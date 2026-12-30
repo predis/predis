@@ -91,6 +91,18 @@ class BZPOPMIN_Test extends PredisCommandTestCase
      * @return void
      * @requiresRedisVersion >= 5.0.0
      */
+    public function testReturnsNullElementArrayOnEmptySortedSet(): void
+    {
+        $redis = $this->getClient();
+
+        $this->assertSame([null], $redis->bzpopmin(['empty sorted set'], 1));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 5.0.0
+     */
     public function testThrowsExceptionOnUnexpectedValueGiven(): void
     {
         $redis = $this->getClient();
