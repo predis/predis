@@ -23,6 +23,7 @@ use Predis\Connection\FactoryInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Connection\ParametersInterface;
 use Predis\Connection\RelayFactory;
+use Predis\Connection\Resource\Exception\StreamInitException;
 use Predis\Replication\MissingMasterException;
 use Predis\Replication\ReplicationStrategy;
 use Predis\Response\ErrorInterface as ResponseErrorInterface;
@@ -74,6 +75,13 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
      * @var FactoryInterface
      */
     protected $connectionFactory;
+
+    /**
+     * Slaves that could not be reached by the command in execution.
+     *
+     * @var bool[]
+     */
+    private $unreachableSlaves = [];
 
     /**
      * {@inheritdoc}
@@ -478,6 +486,7 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
      */
     private function retryCommandOnFailure(CommandInterface $command, string $method)
     {
+        $this->unreachableSlaves = [];
         $parameters = $this->getParameters();
 
         if (!$parameters->isDisabledRetry() && !$this->connectionFactory instanceof RelayFactory) {
@@ -506,6 +515,8 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
                 break;
             } catch (ConnectionException $exception) {
                 $this->onConnectionExceptionCallback($exception);
+            } catch (StreamInitException $exception) {
+                $this->onStreamInitException($exception);
             } catch (MissingMasterException $exception) {
                 $this->onMissingMasterException($exception);
             }
@@ -622,6 +633,42 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
     }
 
     /**
+     * Handle a connection that could not be established.
+     *
+     * @param  StreamInitException                     $exception
+     * @throws ConnectionException|StreamInitException
+     */
+    private function onStreamInitException(StreamInitException $exception): void
+    {
+        // The exception does not hold the connection that failed.
+        $connection = $this->current;
+
+        // A slave that failed before was added again by the discovery.
+        if ($connection === $this->master || isset($this->unreachableSlaves[(string) $connection])) {
+            throw $exception;
+        }
+
+        // Keep the last node, there is no other one to use.
+        if (!$this->master && count($this->slaves) === 1) {
+            throw $exception;
+        }
+
+        $this->unreachableSlaves[(string) $connection] = true;
+        $this->remove($connection);
+
+        if (!$this->slaves && $this->autoDiscovery) {
+            $this->discoverFromMaster($this->master, $this->connectionFactory);
+
+            // The master can still list the slaves that could not be reached.
+            foreach ($this->slaves as $slave) {
+                if (isset($this->unreachableSlaves[(string) $slave])) {
+                    $this->remove($slave);
+                }
+            }
+        }
+    }
+
+    /**
      * Exception handling callback.
      *
      * @param  Throwable $exception
@@ -631,6 +678,12 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
     {
         if ($exception instanceof ConnectionException) {
             $this->onConnectionExceptionCallback($exception);
+
+            return;
+        }
+
+        if ($exception instanceof StreamInitException) {
+            $this->onStreamInitException($exception);
 
             return;
         }
