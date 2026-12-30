@@ -49,6 +49,16 @@ class RangeArgumentsTest extends TestCase
     /**
      * @return void
      */
+    public function testCreatesArgumentsWithFractionalFilterByValueModifier(): void
+    {
+        $this->arguments->filterByValue(20.5, 30.75);
+
+        $this->assertSame(['FILTER_BY_VALUE', 20.5, 30.75], $this->arguments->toArray());
+    }
+
+    /**
+     * @return void
+     */
     public function testCreatesArgumentsWithCountModifier(): void
     {
         $this->arguments->count(1000);

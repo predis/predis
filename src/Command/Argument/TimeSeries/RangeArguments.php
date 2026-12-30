@@ -37,11 +37,11 @@ class RangeArguments extends CommonArguments
     /**
      * Filters samples by minimum and maximum values.
      *
-     * @param  int   $min
-     * @param  int   $max
+     * @param  int|float $min
+     * @param  int|float $max
      * @return $this
      */
-    public function filterByValue(int $min, int $max): self
+    public function filterByValue($min, $max): self
     {
         array_push($this->arguments, 'FILTER_BY_VALUE', $min, $max);
 
