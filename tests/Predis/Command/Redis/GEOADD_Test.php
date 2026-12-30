@@ -71,6 +71,23 @@ class GEOADD_Test extends PredisCommandTestCase
     /**
      * @group disconnected
      */
+    public function testMemberBatchIgnoresOuterKeysAndPreservesOrder(): void
+    {
+        $command = $this->getCommand();
+        $command->setArguments(['places', [
+            'first' => ['13.36', '38.11', 'Palermo'],
+            'second' => ['15.08', '37.50', 'Catania'],
+        ]]);
+
+        $this->assertSame(
+            ['places', '13.36', '38.11', 'Palermo', '15.08', '37.50', 'Catania'],
+            $command->getArguments()
+        );
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testParseResponse(): void
     {
         $raw = 1;
