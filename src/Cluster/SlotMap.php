@@ -85,13 +85,12 @@ class SlotMap implements ArrayAccess, IteratorAggregate, Countable
      */
     public function toArray()
     {
-        return array_reduce(
-            $this->slotRanges,
-            static function ($carry, $slotRange) {
-                return $carry + $slotRange->toArray();
-            },
-            []
-        );
+        $slots = [];
+        foreach ($this->slotRanges as $slotRange) {
+            $slots += $slotRange->toArray();
+        }
+
+        return $slots;
     }
 
     /**
@@ -177,26 +176,21 @@ class SlotMap implements ArrayAccess, IteratorAggregate, Countable
 
         $placeHolder = new NullSlotRange($first, $last);
 
-        $intersections = [];
+        $slots = [];
         foreach ($this->slotRanges as $slotRange) {
             if (!$placeHolder->hasIntersectionWith($slotRange)) {
                 continue;
             }
 
-            $intersections[] = new SlotRange(
+            $intersection = new SlotRange(
                 max($placeHolder->getStart(), $slotRange->getStart()),
                 min($placeHolder->getEnd(), $slotRange->getEnd()),
                 $slotRange->getConnection()
             );
+            $slots += $intersection->toArray();
         }
 
-        return array_reduce(
-            $intersections,
-            static function ($carry, $slotRange) {
-                return $carry + $slotRange->toArray();
-            },
-            []
-        );
+        return $slots;
     }
 
     /**

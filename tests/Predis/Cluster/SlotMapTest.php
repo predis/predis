@@ -182,6 +182,20 @@ class SlotMapTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testSlotArraysPreserveKeysAcrossGaps(): void
+    {
+        $map = new SlotMap();
+        $map->setSlots(2, 3, 'a');
+        $map->setSlots(6, 7, 'b');
+
+        $expected = [2 => 'a', 3 => 'a', 6 => 'b', 7 => 'b'];
+        $this->assertSame($expected, $map->toArray());
+        $this->assertSame($expected, iterator_to_array($map));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testGetSlotsReturnsEmptyArrayOnEmptySlotRange(): void
     {
         $slotmap = new SlotMap();
