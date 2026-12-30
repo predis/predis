@@ -66,5 +66,17 @@ class ExponentialBackoffTest extends TestCase
         // Test with jitter - default cap
         $this->assertGreaterThanOrEqual(0, $interval);
         $this->assertLessThanOrEqual(RetryStrategyInterface::DEFAULT_CAP, $interval);
+
+        // Test with jitter and no cap: a non-positive cap must not clamp
+        // the interval to zero or a negative value.
+        foreach ([-1, 0] as $cap) {
+            $backoff = new ExponentialBackoff(RetryStrategyInterface::DEFAULT_BASE, $cap, true);
+
+            for ($i = 0; $i < 20; ++$i) {
+                $interval = $backoff->compute(3);
+                $this->assertGreaterThanOrEqual(0, $interval);
+                $this->assertLessThanOrEqual(RetryStrategyInterface::DEFAULT_BASE * 8, $interval);
+            }
+        }
     }
 }
