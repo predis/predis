@@ -488,6 +488,33 @@ class PredisStrategyTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testKeysForMemorySubcommand(): void
+    {
+        $strategy = $this->getClusterStrategy();
+
+        $command = RawCommand::create('MEMORY', 'USAGE', 'key');
+        $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command));
+
+        $command = RawCommand::create('MEMORY', 'STATS');
+        $this->assertNull($strategy->getSlot($command));
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testFirstKeyCommandsWithoutCommandClass(): void
+    {
+        $strategy = $this->getClusterStrategy();
+
+        foreach ($this->getExpectedCommands('keys-first-raw') as $commandID) {
+            $command = RawCommand::create($commandID, 'key', 'argument');
+            $this->assertSame($strategy->getSlotByKey('key'), $strategy->getSlot($command), $commandID);
+        }
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testKeysForGeoradiusCommand(): void
     {
         $strategy = $this->getClusterStrategy();
@@ -835,6 +862,7 @@ class PredisStrategyTest extends PredisTestCase
             'DUMP' => 'keys-first',
             'RESTORE' => 'keys-first',
             'OBJECT' => 'keys-object-subcommand',
+            'MEMORY' => 'keys-memory-subcommand',
             'FLUSHDB' => 'keys-fake',
 
             /* commands operating on string values */
@@ -881,6 +909,7 @@ class PredisStrategyTest extends PredisTestCase
             'LMOVEM' => 'keys-first-two',
             'LMPOP' => 'keys-multiple',
             'LPOP' => 'keys-first',
+            'LPOS' => 'keys-first-raw',
             'RPOP' => 'keys-first',
             'RPOPLPUSH' => 'keys-all',
             'BLMOVE' => 'keys-first-two',
@@ -1051,6 +1080,7 @@ class PredisStrategyTest extends PredisTestCase
             'VEMB' => 'keys-first',
             'VGETATTR' => 'keys-first',
             'VINFO' => 'keys-first',
+            'VISMEMBER' => 'keys-first-raw',
             'VLINKS' => 'keys-first',
             'VRANDMEMBER' => 'keys-first',
             'VRANGE' => 'keys-first',
@@ -1189,6 +1219,8 @@ class PredisStrategyTest extends PredisTestCase
             'GEOSEARCHSTORE' => 'keys-multiple',
             'GEORADIUS' => 'keys-georadius',
             'GEORADIUSBYMEMBER' => 'keys-georadius',
+            'GEORADIUS_RO' => 'keys-first-raw',
+            'GEORADIUSBYMEMBER_RO' => 'keys-first-raw',
 
             /* sharded pubsub */
             'SSUBSCRIBE' => 'keys-all',
