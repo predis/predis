@@ -191,6 +191,8 @@ class SlotMapTest extends PredisTestCase
         $expected = [2 => 'a', 3 => 'a', 6 => 'b', 7 => 'b'];
         $this->assertSame($expected, $map->toArray());
         $this->assertSame($expected, iterator_to_array($map));
+        $this->assertSame([3 => 'a', 6 => 'b'], $map->getSlots(3, 6));
+        $this->assertEquals([new SlotRange(2, 3, 'a'), new SlotRange(6, 7, 'b')], $map->getSlotRanges());
     }
 
     /**
