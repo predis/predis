@@ -57,8 +57,9 @@ class ZMPOP extends RedisCommand
 
     public function parseResponse($data)
     {
+        // Nothing to pop, array_shift() does not accept null on PHP 8.
         if (null === $data) {
-            return null;
+            return [null];
         }
 
         $key = array_shift($data);

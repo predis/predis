@@ -123,11 +123,11 @@ class BZMPOP_Test extends PredisCommandTestCase
      * @return void
      * @requiresRedisVersion >= 7.0.0
      */
-    public function testReturnsNullOnEmptySortedSet(): void
+    public function testReturnsNullElementArrayOnEmptySortedSet(): void
     {
         $redis = $this->getClient();
 
-        $this->assertNull($redis->bzmpop(1, ['empty sorted set']));
+        $this->assertSame([null], $redis->bzmpop(1, ['empty sorted set']));
     }
 
     /**

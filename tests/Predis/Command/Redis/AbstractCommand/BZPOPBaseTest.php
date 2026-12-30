@@ -49,7 +49,7 @@ class BZPOPBaseTest extends PredisTestCase
      * @group disconnected
      * @dataProvider responsesProvider
      */
-    public function testParseResponse(?array $actualResponse, ?array $expectedResponse): void
+    public function testParseResponse(?array $actualResponse, array $expectedResponse): void
     {
         $this->assertSame($expectedResponse, $this->testCommand->parseResponse($actualResponse));
     }
@@ -73,7 +73,7 @@ class BZPOPBaseTest extends PredisTestCase
         return [
             'null' => [
                 null,
-                null,
+                [null],
             ],
             'null-element array' => [
                 [null],

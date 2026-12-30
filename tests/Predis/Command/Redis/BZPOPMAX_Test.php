@@ -91,11 +91,11 @@ class BZPOPMAX_Test extends PredisCommandTestCase
      * @return void
      * @requiresRedisVersion >= 5.0.0
      */
-    public function testReturnsNullOnEmptySortedSet(): void
+    public function testReturnsNullElementArrayOnEmptySortedSet(): void
     {
         $redis = $this->getClient();
 
-        $this->assertNull($redis->bzpopmax(['empty sorted set'], 1));
+        $this->assertSame([null], $redis->bzpopmax(['empty sorted set'], 1));
     }
 
     /**
