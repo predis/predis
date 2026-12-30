@@ -33,9 +33,8 @@ class GEOADD extends RedisCommand
     public function setArguments(array $arguments)
     {
         if (count($arguments) === 2 && is_array($arguments[1])) {
-            foreach (array_pop($arguments) as $item) {
-                $arguments = array_merge($arguments, $item);
-            }
+            $items = array_pop($arguments);
+            $arguments = array_merge($arguments, ...array_values($items));
         }
 
         parent::setArguments($arguments);
