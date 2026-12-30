@@ -1,12 +1,15 @@
 # Changelog
 
 ## Unreleased
-### Changed
-- Reduced the cost of iterating over large Redis lists with `ListKey` on PHP 8.1 and later
+### Added
+- Added `MEMORY USAGE`, `LPOS`, `VISMEMBER`, `GEORADIUS_RO` and `GEORADIUSBYMEMBER_RO` commands to ClusterStrategy
 
 ### Fixed
 - Fixed `GEOSEARCH` `BYRADIUS`/`BYBOX` rejecting uppercase units such as `KM` (#1839)
 - Fixed `ZMPOP` and `BZMPOP` leaving out members with a score of 0
+
+### Changed
+- Reduced the cost of iterating over large Redis lists with `ListKey` on PHP 8.1 and later
 
 ## v3.9.0 (2026-12-28)
 ### Added
