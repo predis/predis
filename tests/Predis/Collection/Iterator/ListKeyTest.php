@@ -31,7 +31,7 @@ class ListKeyTest extends PredisTestCase
         $client->method('getCommandFactory')->willReturn($this->getCommandFactory());
         $client->method('lrange')->willReturnMap([
             ['key:list', 0, 1, ['first', '0']],
-            ['key:list', 2, 3, ['', 'fourth']],
+            ['key:list', 2, 3, [2 => '', 3 => 'fourth']],
             ['key:list', 4, 5, ['last']],
         ]);
 
