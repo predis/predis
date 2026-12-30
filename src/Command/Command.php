@@ -151,12 +151,7 @@ abstract class Command implements CommandInterface
         foreach ($arguments as $argument) {
             $arglen = strlen(strval($argument));
 
-            // Avoid a temporary copy of large arguments when framing the request.
-            if ($arglen < 4096) {
-                $buffer .= "\${$arglen}\r\n{$argument}\r\n";
-                continue;
-            }
-
+            // Append separately to avoid copying large arguments.
             $buffer .= "\${$arglen}\r\n";
             $buffer .= $argument;
             $buffer .= "\r\n";
