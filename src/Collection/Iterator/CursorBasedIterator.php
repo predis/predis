@@ -40,6 +40,7 @@ abstract class CursorBasedIterator implements Iterator
     protected $cursor;
     protected $position;
     protected $current;
+    private $offset;
 
     /**
      * @param ClientInterface $client Client connected to Redis.
@@ -126,6 +127,7 @@ abstract class CursorBasedIterator implements Iterator
 
         $this->cursor = $cursor;
         $this->elements = $elements;
+        $this->offset = PHP_VERSION_ID >= 80100 && array_is_list($elements) ? 0 : null;
     }
 
     /**
@@ -134,7 +136,14 @@ abstract class CursorBasedIterator implements Iterator
     protected function extractNext()
     {
         ++$this->position;
-        $this->current = array_shift($this->elements);
+        if (null === $this->offset) {
+            $this->current = array_shift($this->elements);
+
+            return;
+        }
+
+        $this->current = $this->elements[$this->offset];
+        unset($this->elements[$this->offset++]);
     }
 
     /**

@@ -22,6 +22,28 @@ class KeyspaceTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testIterationPreservesValuesAcrossDifferentBatchShapes(): void
+    {
+        $iterator = new class($this->createMock(\Predis\ClientInterface::class)) extends CursorBasedIterator {
+            protected function executeCommand()
+            {
+                return [
+                    [1, ['first', '0']],
+                    [2, []],
+                    [3, [4 => 'fourth', 0 => 'zero']],
+                    [0, ['', 'last']],
+                ][$this->cursor];
+            }
+        };
+
+        $expected = ['first', '0', 'fourth', 'zero', '', 'last'];
+        $this->assertSame($expected, iterator_to_array($iterator));
+        $this->assertSame($expected, iterator_to_array($iterator));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testThrowsExceptionOnMissingCommand(): void
     {
         $this->expectException('Predis\NotSupportedException');
