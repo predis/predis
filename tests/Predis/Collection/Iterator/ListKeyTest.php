@@ -22,6 +22,28 @@ class ListKeyTest extends PredisTestCase
     /**
      * @group disconnected
      */
+    public function testIterationPreservesIndexesAcrossBatchesAndRewinds(): void
+    {
+        $client = $this->getMockBuilder('Predis\Client')
+            ->onlyMethods(['getCommandFactory'])
+            ->addMethods(['lrange'])
+            ->getMock();
+        $client->method('getCommandFactory')->willReturn($this->getCommandFactory());
+        $client->method('lrange')->willReturnMap([
+            ['key:list', 0, 1, ['first', '0']],
+            ['key:list', 2, 3, [2 => '', 3 => 'fourth']],
+            ['key:list', 4, 5, ['last']],
+        ]);
+
+        $iterator = new ListKey($client, 'key:list', 2);
+        $expected = ['first', '0', '', 'fourth', 'last'];
+        $this->assertSame($expected, iterator_to_array($iterator));
+        $this->assertSame($expected, iterator_to_array($iterator));
+    }
+
+    /**
+     * @group disconnected
+     */
     public function testThrowsExceptionOnMissingCommand(): void
     {
         $this->expectException('Predis\NotSupportedException');
