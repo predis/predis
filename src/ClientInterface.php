@@ -423,7 +423,7 @@ use Predis\Response\Status;
  * @method bool              vadd(string $key, string|array $vector, string $elem, int $dim = null, bool $cas = false, string $quant = VADD::QUANT_DEFAULT, int $bef = null, string|array $attributes = null, int $numlinks = null)
  * @method int               vcard(string $key)
  * @method int               vdim(string $key)
- * @method array             vemb(string $key, string $elem, bool $raw = false)
+ * @method array|null        vemb(string $key, string $elem, bool $raw = false)
  * @method string|array|null vgetattr(string $key, string $elem, bool $asJson = false)
  * @method array|null        vinfo(string $key)
  * @method array|null        vlinks(string $key, string $elem, bool $withScores = false)

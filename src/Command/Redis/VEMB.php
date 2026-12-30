@@ -37,8 +37,9 @@ class VEMB extends RedisCommand
     {
         $processedArguments = [$arguments[0], $arguments[1]];
 
-        if (isset($arguments[2])) {
-            $this->isRaw = true;
+        $this->isRaw = !empty($arguments[2]);
+
+        if ($this->isRaw) {
             $processedArguments[] = 'RAW';
         }
 
@@ -51,6 +52,10 @@ class VEMB extends RedisCommand
      */
     public function parseResponse($data)
     {
+        if (is_null($data)) {
+            return null;
+        }
+
         if (!$this->isRaw) {
             return array_map(static function ($value) { return (float) $value; }, $data);
         }

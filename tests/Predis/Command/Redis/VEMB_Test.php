@@ -56,12 +56,14 @@ class VEMB_Test extends PredisCommandTestCase
 
         // Without RAW argument
         $this->assertSame([0.111], $command->parseResponse(['0.111']));
+        $this->assertNull($command->parseResponse(null));
 
         $arguments = ['key', 'elem', true];
         $command->setArguments($arguments);
 
         // With RAW argument
         $this->assertSame(['0.111'], $command->parseResponse(['0.111']));
+        $this->assertNull($command->parseResponse(null));
     }
 
     /**
@@ -142,6 +144,38 @@ class VEMB_Test extends PredisCommandTestCase
         }
     }
 
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 8.0.0
+     */
+    public function testReturnsNullOnNonExistingElement(): void
+    {
+        $redis = $this->getClient();
+
+        $this->assertTrue($redis->vadd('key', [0.1, 0.2], 'elem1'));
+
+        $this->assertNull($redis->vemb('key', 'wrong'));
+        $this->assertNull($redis->vemb('key', 'wrong', true));
+        $this->assertNull($redis->vemb('wrong', 'elem1'));
+    }
+
+    /**
+     * @group connected
+     * @return void
+     * @requiresRedisVersion >= 8.0.0
+     */
+    public function testReturnsNullOnNonExistingElementResp3(): void
+    {
+        $redis = $this->getResp3Client();
+
+        $this->assertTrue($redis->vadd('key', [0.1, 0.2], 'elem1'));
+
+        $this->assertNull($redis->vemb('key', 'wrong'));
+        $this->assertNull($redis->vemb('key', 'wrong', true));
+        $this->assertNull($redis->vemb('wrong', 'elem1'));
+    }
+
     public function argumentsProvider(): array
     {
         return [
@@ -152,6 +186,10 @@ class VEMB_Test extends PredisCommandTestCase
             'with RAW' => [
                 ['key', 'elem', true],
                 ['key', 'elem', 'RAW'],
+            ],
+            'with RAW set to false' => [
+                ['key', 'elem', false],
+                ['key', 'elem'],
             ],
         ];
     }

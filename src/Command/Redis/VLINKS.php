@@ -40,7 +40,10 @@ class VLINKS extends RedisCommand
 
         if (is_bool($lastArg)) {
             $this->withScores = $lastArg;
-            $arguments[] = 'WITHSCORES';
+
+            if ($this->withScores) {
+                $arguments[] = 'WITHSCORES';
+            }
         } else {
             $arguments[] = $lastArg;
         }
