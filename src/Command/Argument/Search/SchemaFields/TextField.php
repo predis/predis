@@ -21,7 +21,7 @@ class TextField extends AbstractField
      * @param bool        $noIndex
      * @param bool        $noStem
      * @param string      $phonetic
-     * @param int         $weight
+     * @param int|float   $weight
      * @param bool        $withSuffixTrie
      * @param bool        $allowsEmpty
      * @param bool        $allowsMissing
@@ -33,7 +33,7 @@ class TextField extends AbstractField
         bool $noIndex = false,
         bool $noStem = false,
         string $phonetic = '',
-        int $weight = 1,
+        $weight = 1,
         bool $withSuffixTrie = false,
         bool $allowsEmpty = false,
         bool $allowsMissing = false
@@ -49,7 +49,7 @@ class TextField extends AbstractField
             $this->fieldArguments[] = $phonetic;
         }
 
-        if ($weight !== 1) {
+        if ($weight != 1) {
             $this->fieldArguments[] = 'WEIGHT';
             $this->fieldArguments[] = $weight;
         }

@@ -17,7 +17,7 @@ use ValueError;
 class RangeVectorSearchConfig extends BaseVectorSearchConfig
 {
     /**
-     * @var int
+     * @var int|float
      */
     protected $radius;
 
@@ -29,10 +29,10 @@ class RangeVectorSearchConfig extends BaseVectorSearchConfig
     /**
      * The search radius/threshold. Finds all vectors within this distance.
      *
-     * @param  int   $radius
+     * @param  int|float $radius
      * @return $this
      */
-    public function radius(int $radius): self
+    public function radius($radius): self
     {
         $this->radius = $radius;
 

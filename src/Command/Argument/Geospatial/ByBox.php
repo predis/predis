@@ -17,16 +17,21 @@ class ByBox extends AbstractBy
     private const KEYWORD = 'BYBOX';
 
     /**
-     * @var int
+     * @var int|float
      */
     private $width;
 
     /**
-     * @var int
+     * @var int|float
      */
     private $height;
 
-    public function __construct(int $width, int $height, string $unit)
+    /**
+     * @param int|float $width
+     * @param int|float $height
+     * @param string    $unit
+     */
+    public function __construct($width, $height, string $unit)
     {
         $this->width = $width;
         $this->height = $height;
