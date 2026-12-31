@@ -17,11 +17,15 @@ class ByRadius extends AbstractBy
     private const KEYWORD = 'BYRADIUS';
 
     /**
-     * @var int
+     * @var int|float
      */
     private $radius;
 
-    public function __construct(int $radius, string $unit)
+    /**
+     * @param int|float $radius
+     * @param string    $unit
+     */
+    public function __construct($radius, string $unit)
     {
         $this->radius = $radius;
         $this->setUnit($unit);

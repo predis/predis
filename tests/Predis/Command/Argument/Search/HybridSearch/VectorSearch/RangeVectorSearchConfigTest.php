@@ -60,6 +60,11 @@ class RangeVectorSearchConfigTest extends TestCase
                     ->vector('vector', '$vector')
                     ->radius(5),
                 ['VSIM', 'vector', '$vector', 'RANGE', 2, 'RADIUS', 5]],
+            'with vector and fractional RADIUS' => [
+                (new RangeVectorSearchConfig())
+                    ->vector('vector', '$vector')
+                    ->radius(0.2),
+                ['VSIM', 'vector', '$vector', 'RANGE', 2, 'RADIUS', 0.2]],
             'with vector, RADIUS and EPSILON' => [
                 (new RangeVectorSearchConfig())
                     ->vector('vector', '$vector')

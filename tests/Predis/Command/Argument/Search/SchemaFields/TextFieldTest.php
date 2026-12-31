@@ -52,6 +52,10 @@ class TextFieldTest extends TestCase
                 ['field_name', '', AbstractField::NOT_SORTABLE, true],
                 ['field_name', 'TEXT', 'NOINDEX'],
             ],
+            'with fractional WEIGHT' => [
+                ['field_name', '', AbstractField::NOT_SORTABLE, false, false, '', 0.5],
+                ['field_name', 'TEXT', 'WEIGHT', 0.5],
+            ],
             'with INDEXEMPTY modifier' => [
                 ['field_name', '', AbstractField::NOT_SORTABLE, false, false, '', 1, false, true],
                 ['field_name', 'TEXT', 'INDEXEMPTY'],
