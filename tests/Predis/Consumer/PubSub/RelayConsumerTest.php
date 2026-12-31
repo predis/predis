@@ -47,7 +47,7 @@ class RelayConsumerTest extends TestCase
         $consumer = $client->pubSubLoop();
         $messages = [];
 
-        $consumer->subscribe('notifications', 'control', function ($message, $callbackClient) use (&$messages, $relay) {
+        $consumer->subscribe('notifications', 'control', function ($message, $callbackClient) use (&$messages, $relay): void {
             $this->assertSame($relay, $callbackClient);
             $messages[] = $message;
         });
@@ -80,7 +80,7 @@ class RelayConsumerTest extends TestCase
         $client = new Client(new RelayConnection(new Parameters(), $relay), ['prefix' => 'predis:']);
         $messages = [];
 
-        $client->pubSubLoop()->subscribe('notifications', 'control', static function ($message) use (&$messages) {
+        $client->pubSubLoop()->subscribe('notifications', 'control', static function ($message) use (&$messages): void {
             $messages[] = $message;
         });
 
@@ -110,7 +110,7 @@ class RelayConsumerTest extends TestCase
         $client = new Client(new RelayConnection(new Parameters(), $relay), ['prefix' => 'predis:']);
         $messages = [];
 
-        $client->pubSubLoop()->psubscribe('notifications.*', 'control.*', static function ($message) use (&$messages) {
+        $client->pubSubLoop()->psubscribe('notifications.*', 'control.*', static function ($message) use (&$messages): void {
             $messages[] = $message;
         });
 

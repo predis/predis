@@ -488,7 +488,7 @@ class MasterSlaveReplication extends AbstractAggregateConnection implements Repl
                 function () use ($command, $method) {
                     return $this->executeCommandInternal($command, $method);
                 },
-                function (Throwable $exception) {
+                function (Throwable $exception): void {
                     $this->onFailCallback($exception);
                 }
             );

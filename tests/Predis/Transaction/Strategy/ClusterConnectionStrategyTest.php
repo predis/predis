@@ -596,7 +596,7 @@ class ClusterConnectionStrategyTest extends TestCase
         $events = [];
         $cluster = $this->getMockRedisCluster();
         $cluster->expects($this->once())->method('applyNodeFailure')->with($this->mockNodeConnection)
-            ->willReturnCallback(static function () use (&$events) {
+            ->willReturnCallback(static function () use (&$events): void {
                 $events[] = 'applyNodeFailure';
             });
         $this->mockNodeConnection->method('executeCommand')->willReturnCallback(
@@ -855,10 +855,10 @@ class ClusterConnectionStrategyTest extends TestCase
     public function firstCommandsBeforeMulti(): array
     {
         return [
-            'WATCH' => [static function (ClusterConnectionStrategy $strategy) {
+            'WATCH' => [static function (ClusterConnectionStrategy $strategy): void {
                 $strategy->watch(['key1']);
             }, 'WATCH'],
-            'CAS read' => [static function (ClusterConnectionStrategy $strategy) {
+            'CAS read' => [static function (ClusterConnectionStrategy $strategy): void {
                 $strategy->executeCommand(new GET());
             }, 'GET'],
         ];
@@ -1059,10 +1059,10 @@ class ClusterConnectionStrategyTest extends TestCase
         }
 
         $attempts = [
-            function () use ($strategy) {
+            function () use ($strategy): void {
                 $strategy->executeCommand(new GET());
             },
-            function () use ($strategy, $state) {
+            function () use ($strategy, $state): void {
                 $state->unflag(MultiExecState::CAS);
                 $strategy->multi();
                 $strategy->executeCommand(new SET());
@@ -1165,7 +1165,7 @@ class ClusterConnectionStrategyTest extends TestCase
         $this->mockStrategy->method('getSlot')->willReturn(123);
         $cluster = $this->getMockRedisCluster();
         $cluster->expects($this->once())->method('applyMovedResponse')->with('123 127.0.0.1:6380')
-            ->willReturnCallback(static function () use (&$events) {
+            ->willReturnCallback(static function () use (&$events): void {
                 $events[] = 'applyMovedResponse';
             });
         $this->mockNodeConnection->method('executeCommand')->willReturnCallback(
@@ -1206,7 +1206,7 @@ class ClusterConnectionStrategyTest extends TestCase
         $this->mockStrategy->method('checkSameSlotForKeys')->willReturn(true);
         $cluster = $this->getMockRedisCluster();
         $cluster->expects($this->exactly(2))->method('applyMovedResponse')->with('123 127.0.0.1:6380')
-            ->willReturnCallback(static function () use (&$events) {
+            ->willReturnCallback(static function () use (&$events): void {
                 $events[] = 'applyMovedResponse';
             });
         $this->mockNodeConnection->method('executeCommand')->willReturnCallback(
@@ -1250,7 +1250,7 @@ class ClusterConnectionStrategyTest extends TestCase
         $cluster = $this->getMockRedisCluster();
         $cluster->expects($this->never())->method('applyMovedResponse');
         $cluster->expects($this->once())->method('applyReadOnlyResponse')->with($this->mockNodeConnection)
-            ->willReturnCallback(static function () use (&$events) {
+            ->willReturnCallback(static function () use (&$events): void {
                 $events[] = 'applyReadOnlyResponse';
             });
         $this->mockNodeConnection->method('executeCommand')->willReturnCallback(

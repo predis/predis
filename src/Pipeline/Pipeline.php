@@ -201,7 +201,7 @@ class Pipeline implements ClientContextInterface
             function () use ($connection, &$commands) {
                 return $this->executePipelineInternal($connection, $commands);
             },
-            function (Throwable $e) use (&$commands, $backupQueue, $connection) {
+            function (Throwable $e) use (&$commands, $backupQueue, $connection): void {
                 if (!$e instanceof CommunicationException && !$e instanceof StreamInitException) {
                     throw $e;
                 }

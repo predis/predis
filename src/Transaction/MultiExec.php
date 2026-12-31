@@ -375,7 +375,7 @@ class MultiExec implements ClientContextInterface
      */
     public function multi()
     {
-        $this->asClient(function () {
+        $this->asClient(function (): void {
             $this->initialize();
 
             if ($this->state->isCAS()) {
@@ -410,7 +410,7 @@ class MultiExec implements ClientContextInterface
         if ($this->state->isInitialized() && !$this->state->isCAS()) {
             $this->__call('UNWATCH', []);
         } else {
-            $this->asClient(function () {
+            $this->asClient(function (): void {
                 $this->connectionStrategy->unwatch();
             });
         }
@@ -428,7 +428,7 @@ class MultiExec implements ClientContextInterface
     {
         $this->state->unflag(MultiExecState::ABORTED);
 
-        $this->asClient(function () {
+        $this->asClient(function (): void {
             if ($this->state->isInitialized()) {
                 try {
                     if ($this->state->isCAS()) {

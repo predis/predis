@@ -171,7 +171,7 @@ class ConnectionMetricsTest extends PredisTestCase
     {
         $histogram = $this->createMock(HistogramInterface::class);
         $histogram->method('isEnabled')->willReturn(true);
-        $histogram->method('record')->willReturnCallback(function ($amount, $attributes) {
+        $histogram->method('record')->willReturnCallback(function ($amount, $attributes): void {
             $this->createTimes[] = $attributes;
         });
 

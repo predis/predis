@@ -265,7 +265,7 @@ class StreamMetricsTest extends PredisTestCase
     private function enableStreamMetrics(array $options = []): void
     {
         $histogram = $this->createMock(HistogramInterface::class);
-        $histogram->method('record')->willReturnCallback(function ($amount, $attributes) {
+        $histogram->method('record')->willReturnCallback(function ($amount, $attributes): void {
             $this->lags[] = [$amount, $attributes];
         });
 

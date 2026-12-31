@@ -228,7 +228,7 @@ abstract class NonClusterConnectionStrategy implements StrategyInterface
         return $retry->callWithRetry(
             function () use ($command) {
                 return $this->connection->executeCommand($command);
-            }, function (Throwable $e) {
+            }, function (Throwable $e): void {
                 if ($e instanceof CommunicationException) {
                     $e->getConnection()->disconnect();
                 }

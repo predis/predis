@@ -38,7 +38,7 @@ class RelayConsumer extends Consumer
 
         $command->setRawArguments([
             $command->getArguments(),
-            function ($relay, $channel, $message) use ($callback) {
+            function ($relay, $channel, $message) use ($callback): void {
                 if (!is_null($message)) {
                     $this->recordReceivedMessage($channel);
                 }
@@ -73,7 +73,7 @@ class RelayConsumer extends Consumer
 
         $command->setRawArguments([
             $command->getArguments(),
-            function ($relay, $pattern, $channel, $message) use ($callback) {
+            function ($relay, $pattern, $channel, $message) use ($callback): void {
                 if (!is_null($message)) {
                     $this->recordReceivedMessage($channel);
                 }

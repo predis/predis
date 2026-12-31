@@ -243,7 +243,7 @@ class XINFO_Test extends PredisCommandTestCase
     private function assertSameExceptKeys(array $resp2, array $resp3, array $keys): void
     {
         $keys = array_flip($keys);
-        array_map(function (array $el1, array $el2) use ($keys) {
+        array_map(function (array $el1, array $el2) use ($keys): void {
             $this->assertSame(
                 array_diff_key($el1, $keys),
                 array_diff_key($el2, $keys)

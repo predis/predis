@@ -772,7 +772,7 @@ class SentinelReplication extends AbstractAggregateConnection implements Replica
             return $response;
         };
 
-        $failCallback = function (Throwable $exception) {
+        $failCallback = function (Throwable $exception): void {
             $this->wipeServerList();
 
             if ($exception instanceof CommunicationException) {

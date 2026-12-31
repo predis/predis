@@ -347,7 +347,7 @@ class AtomicTest extends PredisTestCase
 
         $pipeline = new Atomic(new Client($mockConnection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->ping();
             $pipe->ping();
             $pipe->ping();
@@ -386,7 +386,7 @@ class AtomicTest extends PredisTestCase
 
         $mockConnection
             ->method('write')
-            ->willReturnCallback(static function (string $buffer) use (&$events, $setBuffer) {
+            ->willReturnCallback(static function (string $buffer) use (&$events, $setBuffer): void {
                 $events[] = $buffer === $setBuffer ? 'SET' : $buffer;
             });
 
@@ -402,13 +402,13 @@ class AtomicTest extends PredisTestCase
 
         $mockConnection
             ->method('disconnect')
-            ->willReturnCallback(static function () use (&$events) {
+            ->willReturnCallback(static function () use (&$events): void {
                 $events[] = 'disconnect';
             });
 
         $pipeline = new Atomic(new Client($mockConnection));
 
-        $responses = $pipeline->execute(static function (Pipeline $pipe) {
+        $responses = $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
         });
 
@@ -454,7 +454,7 @@ class AtomicTest extends PredisTestCase
         $this->expectExceptionMessage('Connection lost on EXEC');
 
         $pipeline = new Atomic(new Client($mockConnection));
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
         });
     }
@@ -498,7 +498,7 @@ class AtomicTest extends PredisTestCase
         $this->expectExceptionMessage('EXECABORT Transaction discarded because of previous errors.');
 
         $pipeline = new Atomic(new Client($mockConnection));
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
         });
     }
@@ -533,7 +533,7 @@ class AtomicTest extends PredisTestCase
         $this->expectExceptionMessage("READONLY You can't write against a read only replica.");
 
         $pipeline = new Atomic(new Client($mockConnection));
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
         });
     }
@@ -579,7 +579,7 @@ class AtomicTest extends PredisTestCase
         $this->expectExceptionMessage('ERR syntax error');
 
         $pipeline = new Atomic(new Client($mockConnection));
-        $pipeline->execute(static function (Pipeline $pipe) {
+        $pipeline->execute(static function (Pipeline $pipe): void {
             $pipe->set('key', 'value');
         });
     }
@@ -596,7 +596,7 @@ class AtomicTest extends PredisTestCase
             ['replication' => 'predis']
         );
 
-        $results = $client->pipeline(static function (Pipeline $pipe) {
+        $results = $client->pipeline(static function (Pipeline $pipe): void {
             $pipe->set('foo', "bar\r\nbaz");
             $pipe->get('foo');
         });

@@ -293,7 +293,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
             return $connection->executeCommand($command);
         };
 
-        $failCallback = function (Throwable $exception) use (&$connection) {
+        $failCallback = function (Throwable $exception) use (&$connection): void {
             if ($exception instanceof ConnectionException) {
                 $connection = $exception->getConnection();
             }
@@ -704,7 +704,7 @@ class RedisCluster extends AbstractAggregateConnection implements ClusterInterfa
 
         return $retry->callWithRetry(
             $doCallback,
-            function (Throwable $e) use ($command, &$redirection) {
+            function (Throwable $e) use ($command, &$redirection): void {
                 if ($e !== $redirection) {
                     $this->onFailCallback($e);
                 } elseif ($e->getErrorType() === 'MOVED') {

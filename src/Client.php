@@ -509,7 +509,7 @@ class Client implements ClientInterface, IteratorAggregate
                 function () use ($command) {
                     return $this->connection->executeCommand($command);
                 },
-                function () {
+                function (): void {
                     $this->connection->disconnect();
                 }
             );

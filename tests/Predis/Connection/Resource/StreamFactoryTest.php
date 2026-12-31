@@ -83,7 +83,7 @@ class StreamFactoryTest extends TestCase
         $this->expectException(StreamInitException::class);
         $this->expectExceptionMessageMatches("/^Connection refused \\[tcp:\\/\\/127\\.0\\.0\\.1:$port\\]$/");
 
-        $this->callWithThrowingErrorHandler(static function () use ($port) {
+        $this->callWithThrowingErrorHandler(static function () use ($port): void {
             (new StreamFactory())->createStream(new Parameters(['port' => $port]));
         });
     }
@@ -152,7 +152,7 @@ class StreamFactoryTest extends TestCase
      */
     private function callWithThrowingErrorHandler(callable $callback)
     {
-        set_error_handler(static function ($level, $message, $file = '', $line = 0) {
+        set_error_handler(static function ($level, $message, $file = '', $line = 0): void {
             throw new ErrorException($message, 0, $level, $file, $line);
         });
         $errorReporting = error_reporting(E_ALL);

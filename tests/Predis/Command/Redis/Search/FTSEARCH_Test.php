@@ -819,7 +819,7 @@ class FTSEARCH_Test extends PredisCommandTestCase
         }
 
         for ($batch = 0; $batch < self::SEARCH_TIMEOUT_DOCS; $batch += 250) {
-            $redis->pipeline(static function (ClientContextInterface $pipe) use ($vectors, $batch) {
+            $redis->pipeline(static function (ClientContextInterface $pipe) use ($vectors, $batch): void {
                 for ($i = $batch; $i < $batch + 250; $i++) {
                     $pipe->hmset("search-timeout-item:{$i}", [
                         'description' => 'red shoes',

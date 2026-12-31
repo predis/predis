@@ -107,7 +107,7 @@ class PipelineCleanupTest extends PredisTestCase
         $pipeline = new Pipeline(new Client($connection));
 
         try {
-            $pipeline->execute(static function (Pipeline $pipe) use ($failure) {
+            $pipeline->execute(static function (Pipeline $pipe) use ($failure): void {
                 $pipe->set('aborted-write', 'value');
                 throw $failure;
             });

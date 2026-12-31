@@ -69,7 +69,7 @@ class ConsumerTest extends PredisTestCase
             ->method('disconnect')
             ->withAnyParameters();
 
-        $callback = static function (ClientInterface $client) {
+        $callback = static function (ClientInterface $client): void {
             $client->disconnect();
         };
 

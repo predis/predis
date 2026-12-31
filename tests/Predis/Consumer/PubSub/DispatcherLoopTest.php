@@ -35,7 +35,7 @@ class DispatcherLoopTest extends PredisTestCase
 
         $dispatcher = new DispatcherLoop(new Consumer(new Client($connection)));
         $messages = [];
-        $dispatcher->attachCallback('channel:foo', static function ($payload) use (&$messages) {
+        $dispatcher->attachCallback('channel:foo', static function ($payload) use (&$messages): void {
             $messages[] = $payload;
         });
         $dispatcher->run();
@@ -94,7 +94,7 @@ class DispatcherLoopTest extends PredisTestCase
                 $this->equalTo('01:argument'),
                 $this->equalTo('01:quit')
             ), $dispatcher)
-            ->willReturnCallback(static function ($arg, $dispatcher) {
+            ->willReturnCallback(static function ($arg, $dispatcher): void {
                 if ($arg === '01:quit') {
                     $dispatcher->stop();
                 }
@@ -164,7 +164,7 @@ class DispatcherLoopTest extends PredisTestCase
             ->expects($this->exactly(1))
             ->method('__invoke')
             ->with($this->equalTo('arg:prefixed'), $dispatcher)
-            ->willReturnCallback(static function ($arg, $dispatcher) {
+            ->willReturnCallback(static function ($arg, $dispatcher): void {
                 $dispatcher->stop();
             });
 

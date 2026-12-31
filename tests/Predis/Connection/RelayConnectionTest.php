@@ -635,14 +635,14 @@ class RelayConnectionTest extends PredisTestCase
         $this->assertSame($value, $client->unpack($client->executeRaw(['GET', 'raw'])));
         $this->assertNull($client->executeRaw(['GET', 'packed:raw']));
 
-        $responses = $client->pipeline(static function ($pipe) use ($packed) {
+        $responses = $client->pipeline(static function ($pipe) use ($packed): void {
             $pipe->set('pipeline', $packed);
             $pipe->get('pipeline');
         });
         $this->assertSame($packed, $responses[1]);
         $this->assertSame($value, $client->unpack($responses[1]));
 
-        $responses = $client->transaction(static function ($tx) use ($packed) {
+        $responses = $client->transaction(static function ($tx) use ($packed): void {
             $tx->set('transaction', $packed);
             $tx->get('transaction');
         });
@@ -763,7 +763,7 @@ class RelayConnectionTest extends PredisTestCase
         $id = $client->client('ID');
 
         try {
-            $client->transaction(static function (MultiExec $tx) use ($admin, $id) {
+            $client->transaction(static function (MultiExec $tx) use ($admin, $id): void {
                 $tx->set('relay:lost-transaction', 'queued');
                 $admin->client('KILL', 'ID', $id);
                 $tx->set('relay:lost-transaction', 'queued');
