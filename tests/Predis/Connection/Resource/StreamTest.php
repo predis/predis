@@ -718,5 +718,4 @@ class EngineWarningStreamWrapperFixture
     public function stream_close(): void
     {
     }
-
 }

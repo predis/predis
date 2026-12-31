@@ -1391,7 +1391,7 @@ class StreamConnectionTest extends PredisConnectionTestCase
     public function testExternallyClosedPersistentStreamThrowsConnectionExceptionOnWrite(): void
     {
         [$local, $remote] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
-        $realStream = new \Predis\Connection\Resource\Stream($local);
+        $realStream = new Stream($local);
         $staleStream = $this->getMockBuilder(StreamInterface::class)->getMock();
         $staleStream->method('eof')->willReturn(true);
         $staleStream->expects($this->once())->method('close');
@@ -1414,7 +1414,7 @@ class StreamConnectionTest extends PredisConnectionTestCase
         try {
             $connection->writeRequest(new RawCommand('PING'));
             $this->fail('Expected ConnectionException when writing to an externally closed stream.');
-        } catch (\Predis\Connection\ConnectionException $e) {
+        } catch (ConnectionException $e) {
             $this->assertFalse($connection->isConnected());
         }
     }
