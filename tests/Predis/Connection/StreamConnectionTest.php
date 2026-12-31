@@ -1333,4 +1333,89 @@ class StreamConnectionTest extends PredisConnectionTestCase
             'Pub/Sub (RESP3)' => [3, [['SUBSCRIBE', 'channel']], true],
         ];
     }
+
+    /**
+     * @group disconnected
+     */
+    public function testInitializePersistentStreamUsesPingWithNonce(): void
+    {
+        $written = '';
+        $nonce = null;
+
+        $this->mockStreamFactory->expects($this->once())->method('createStream')->willReturn($this->mockStream);
+        $this->mockStream->method('eof')->willReturn(false);
+        $this->mockStream->method('getMetadata')->with('unread_bytes')->willReturn(0);
+        $this->mockStream
+            ->expects($this->once())
+            ->method('write')
+            ->willReturnCallback(static function (string $buffer) use (&$written, &$nonce): int {
+                $written = $buffer;
+                if (preg_match('/\$4\r\nPING\r\n\$32\r\n([0-9a-f]{32})\r\n/', $buffer, $m)) {
+                    $nonce = $m[1];
+                }
+
+                return strlen($buffer);
+            });
+        $this->mockStream
+            ->expects($this->exactly(3))
+            ->method('read')
+            ->willReturnCallback(function (int $length) use (&$nonce): string {
+                static $step = 0;
+                ++$step;
+                if ($step === 1) {
+                    return "-ERR unknown command 'RESET'\r\n";
+                }
+                if ($step === 2) {
+                    return '$32' . "\r\n";
+                }
+
+                return $nonce . "\r\n";
+            });
+        $this->mockStream->expects($this->never())->method('close');
+
+        $connection = new StreamConnection(
+            new Parameters(['persistent' => true]),
+            $this->mockStreamFactory
+        );
+        $connection->connect();
+
+        $this->assertNotNull($nonce);
+        $this->assertStringContainsString("PING\r\n", $written);
+        $this->assertStringNotContainsString("ECHO\r\n", $written);
+        $this->assertSame($this->mockStream, $connection->getResource());
+    }
+
+    /**
+     * @group disconnected
+     */
+    public function testExternallyClosedPersistentStreamThrowsConnectionExceptionOnWrite(): void
+    {
+        [$local, $remote] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $realStream = new \Predis\Connection\Resource\Stream($local);
+        $staleStream = $this->getMockBuilder(StreamInterface::class)->getMock();
+        $staleStream->method('eof')->willReturn(true);
+        $staleStream->expects($this->once())->method('close');
+
+        $this->mockStreamFactory
+            ->expects($this->exactly(2))
+            ->method('createStream')
+            ->willReturnOnConsecutiveCalls($staleStream, $realStream);
+
+        $connection = new StreamConnection(
+            new Parameters(['persistent' => true]),
+            $this->mockStreamFactory
+        );
+        $connection->connect();
+
+        // Simulate a second client closing the shared persistent PHP stream resource.
+        fclose($local);
+        fclose($remote);
+
+        try {
+            $connection->writeRequest(new RawCommand('PING'));
+            $this->fail('Expected ConnectionException when writing to an externally closed stream.');
+        } catch (\Predis\Connection\ConnectionException $e) {
+            $this->assertFalse($connection->isConnected());
+        }
+    }
 }

@@ -79,7 +79,7 @@ class Stream implements StreamInterface
      */
     public function close(): void
     {
-        if (isset($this->stream)) {
+        if (isset($this->stream) && is_resource($this->stream)) {
             fclose($this->stream);
         }
 
@@ -107,7 +107,7 @@ class Stream implements StreamInterface
      */
     public function getSize(): ?int
     {
-        if (!isset($this->stream)) {
+        if (!isset($this->stream) || !is_resource($this->stream)) {
             return null;
         }
 
@@ -128,6 +128,10 @@ class Stream implements StreamInterface
             throw new RuntimeException('Stream is detached');
         }
 
+        if (!is_resource($this->stream)) {
+            throw new RuntimeException('Stream resource is no longer valid', 1);
+        }
+
         $result = ftell($this->stream);
 
         if ($result === false) {
@@ -144,6 +148,10 @@ class Stream implements StreamInterface
     {
         if (!isset($this->stream)) {
             throw new RuntimeException('Stream is detached');
+        }
+
+        if (!is_resource($this->stream)) {
+            return true;
         }
 
         return feof($this->stream);
@@ -168,6 +176,10 @@ class Stream implements StreamInterface
 
         if (!$this->isSeekable()) {
             throw new RuntimeException('Stream is not seekable');
+        }
+
+        if (!is_resource($this->stream)) {
+            throw new RuntimeException('Stream resource is no longer valid', 1);
         }
 
         if (fseek($this->stream, $offset, $whence) === -1) {
@@ -203,6 +215,10 @@ class Stream implements StreamInterface
 
         if (!$this->isWritable()) {
             throw new RuntimeException('Cannot write to a non-writable stream');
+        }
+
+        if (!is_resource($this->stream)) {
+            throw new RuntimeException('Stream resource is no longer valid', 1);
         }
 
         // Suppressed: some error handlers (Laravel, Symfony, Laminas) convert engine
@@ -268,6 +284,10 @@ class Stream implements StreamInterface
             return '';
         }
 
+        if (!is_resource($this->stream)) {
+            throw new RuntimeException('Stream resource is no longer valid', 1);
+        }
+
         // Suppressed: see the note in write() above.
         if ($length === -1) {
             $string = @fgets($this->stream);
@@ -316,6 +336,10 @@ class Stream implements StreamInterface
             throw new RuntimeException('Stream is detached');
         }
 
+        if (!is_resource($this->stream)) {
+            return true;
+        }
+
         $read = [$this->stream];
         $write = $except = null;
         $failed = false;
@@ -348,6 +372,10 @@ class Stream implements StreamInterface
             throw new RuntimeException('Cannot read from non-readable stream');
         }
 
+        if (!is_resource($this->stream)) {
+            throw new RuntimeException('Stream resource is no longer valid', 1);
+        }
+
         return stream_get_contents($this->stream);
     }
 
@@ -358,7 +386,7 @@ class Stream implements StreamInterface
      */
     public function getPeerName(): ?string
     {
-        if (!isset($this->stream)) {
+        if (!isset($this->stream) || !is_resource($this->stream)) {
             return null;
         }
 
@@ -371,7 +399,7 @@ class Stream implements StreamInterface
      */
     public function getMetadata(?string $key = null)
     {
-        if (!isset($this->stream)) {
+        if (!isset($this->stream) || !is_resource($this->stream)) {
             return null;
         }
 

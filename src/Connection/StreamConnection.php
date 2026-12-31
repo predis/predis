@@ -142,7 +142,7 @@ class StreamConnection extends AbstractConnection
      * have left with unread replies or session state (e.g. MULTI or Pub/Sub).
      *
      * RESET clears the session state (Redis >= 6.2, its error is ignored on older
-     * versions) and the random ECHO proves that replies match their commands. The
+     * versions) and the random PING proves that replies match their commands. The
      * stream is replaced if that fails.
      *
      * @return array<int, array>
@@ -155,10 +155,10 @@ class StreamConnection extends AbstractConnection
         if (!$stream->eof() && !$stream->getMetadata('unread_bytes')) {
             $nonce = bin2hex(random_bytes(16));
             $reset = new RawCommand('RESET');
-            $echo = new RawCommand('ECHO', [$nonce]);
+            $ping = new RawCommand('PING', [$nonce]);
 
             try {
-                $responses = $this->sendPipeline(array_merge([$reset], $this->initCommands, [$echo]));
+                $responses = $this->sendPipeline(array_merge([$reset], $this->initCommands, [$ping]));
 
                 if (array_pop($responses)[0] === $nonce) {
                     return array_slice($responses, 1);

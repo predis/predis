@@ -70,7 +70,7 @@ class CompositeStreamConnection extends StreamConnection implements CompositeCon
         $stream = $this->getResource();
 
         if ($stream->eof()) {
-            $this->onStreamError(new RuntimeException('Stream is already at the end'), '');
+            $this->onStreamError(new RuntimeException('Stream is already at the end', 1), 'Stream is already at the end');
         }
 
         do {
@@ -95,7 +95,7 @@ class CompositeStreamConnection extends StreamConnection implements CompositeCon
         $stream = $this->getResource();
 
         if ($stream->eof()) {
-            $this->onStreamError(new RuntimeException('Stream is already at the end'), '');
+            $this->onStreamError(new RuntimeException('Stream is already at the end', 1), 'Stream is already at the end');
         }
 
         do {
