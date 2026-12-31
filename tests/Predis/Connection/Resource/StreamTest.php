@@ -628,6 +628,43 @@ class StreamTest extends TestCase
             ['rb+'],
         ];
     }
+
+    /**
+     * @return void
+     */
+    public function testExternallyClosedResourceDoesNotThrowTypeError(): void
+    {
+        $handle = fopen('php://temp', 'rb+');
+        $stream = new Stream($handle);
+        fclose($handle);
+
+        $this->assertTrue($stream->eof());
+        $this->assertTrue($stream->hasDataToRead());
+        $this->assertNull($stream->getSize());
+        $this->assertNull($stream->getPeerName());
+        $this->assertNull($stream->getMetadata());
+        $this->assertNull($stream->getMetadata('uri'));
+
+        foreach ([
+            static function () use ($stream): void { $stream->write('data'); },
+            static function () use ($stream): void { $stream->read(-1); },
+            static function () use ($stream): void { $stream->read(4); },
+            static function () use ($stream): void { $stream->getContents(); },
+            static function () use ($stream): void { $stream->tell(); },
+            static function () use ($stream): void { $stream->seek(0); },
+        ] as $operation) {
+            try {
+                $operation();
+                $this->fail('Expected RuntimeException for closed stream resource.');
+            } catch (RuntimeException $e) {
+                $this->assertSame('Stream resource is no longer valid', $e->getMessage());
+                $this->assertSame(1, $e->getCode());
+            }
+        }
+
+        $stream->close();
+        $this->assertNull($stream->detach());
+    }
 }
 
 /**
